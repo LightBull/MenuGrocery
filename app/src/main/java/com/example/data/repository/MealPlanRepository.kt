@@ -56,6 +56,10 @@ class MealPlanRepository(
     // --- Piani Alimentari ---
     fun getAllPlans(): Flow<List<MealPlanEntity>> = mealPlanDao.getAllPlans()
 
+    fun getAllMealsFlow(): Flow<List<MealEntity>> = mealDao.getAllMeals()
+
+    fun getAllFoodItemsFlow(): Flow<List<MealFoodItemEntity>> = mealFoodItemDao.getAllFoodItems()
+
     fun getActivePlan(): Flow<MealPlanEntity?> = mealPlanDao.getActivePlan()
 
     suspend fun getActivePlanSync(): MealPlanEntity? = mealPlanDao.getActivePlanSync()
@@ -270,16 +274,17 @@ class MealPlanRepository(
         data class AggregationKey(val normalizedName: String, val unit: QuantityUnit)
 
         val existingItems = shoppingListDao.getAllItemsSync()
-        val existingPlanItemsMap = existingItems.filter { !it.isManualExtra }.associateBy { 
-            AggregationKey(it.name.trim().lowercase(), it.unit) 
-        }
+        val existingPlanItemsMap = existingItems
+            .filter { !it.isManualExtra && !it.isImportedSeparate }
+            .associateBy { AggregationKey(it.name.trim().lowercase(), it.unit) }
 
-        // Mantieni eventuali extra manuali preservando il loro stato (incluso isPurchased)
+        // Mantieni eventuali extra manuali e la lista separata importata preservando stato e quantità
         val existingExtras = if (preserveManualExtras) {
-            existingItems.filter { it.isManualExtra }
+            existingItems.filter { it.isManualExtra && !it.isImportedSeparate }
         } else {
             emptyList()
         }
+        val existingImportedSeparate = existingItems.filter { it.isImportedSeparate }
 
         // Recupera tutti i pasti del piano attivo per i giorni selezionati
         val allMeals = mealDao.getMealsForPlanSync(activePlan.id)
@@ -336,23 +341,41 @@ class MealPlanRepository(
                 isPurchased = existingItem?.isPurchased ?: false,
                 isManualExtra = false,
                 sourceDays = itemDaysStr,
-                category = value.category
+                category = value.category,
+                importedQuantity = existingItem?.importedQuantity ?: 0.0,
+                importedUnit = existingItem?.importedUnit ?: "",
+                isImportedSeparate = false
             )
         }
 
         shoppingListDao.clearAll()
-        shoppingListDao.insertItems(generatedItems + existingExtras)
+        shoppingListDao.insertItems(generatedItems + existingExtras + existingImportedSeparate)
     }
 
     /**
      * Ripristina tutti gli articoli della lista della spesa come "da prendere" (isPurchased = false),
-     * preservando le quantità da comprare e la dispensa.
+     * elimina le righe nuove aggiunte in Extra dall'unione di liste esterne e ripristina tutte le
+     * quantità modificate della lista interna ai rispettivi valori originali.
      */
     suspend fun resetShoppingListPurchasedStatus() = withContext(Dispatchers.IO) {
+        shoppingListDao.clearImportedMergedExtraItems()
         val items = shoppingListDao.getAllItemsSync()
         items.forEach { item ->
-            if (item.isPurchased) {
-                shoppingListDao.updatePurchasedStatus(item.id, false)
+            val needsReset = item.isPurchased ||
+                item.quantity != item.originalQuantity ||
+                item.pantryQuantity != 0.0 ||
+                item.importedQuantity != 0.0 ||
+                item.importedUnit.isNotEmpty()
+            if (needsReset) {
+                shoppingListDao.updateItem(
+                    item.copy(
+                        isPurchased = false,
+                        quantity = item.originalQuantity,
+                        pantryQuantity = 0.0,
+                        importedQuantity = 0.0,
+                        importedUnit = ""
+                    )
+                )
             }
         }
     }
@@ -516,6 +539,154 @@ class MealPlanRepository(
 
     suspend fun clearPurchasedShoppingItems() = withContext(Dispatchers.IO) {
         shoppingListDao.clearPurchased()
+    }
+
+    suspend fun clearImportedSeparateItems() = withContext(Dispatchers.IO) {
+        shoppingListDao.clearImportedSeparateItems()
+    }
+
+    /**
+     * Importa una lista esterna con due modalità distinte:
+     * - mergeWithExisting = true ("Unire"): mantiene invariata la quantità originale per gli alimenti in comune
+     *   e salva la quantità importata (mostrata in casella arancione). Gli alimenti non trovati vanno in Extra.
+     * - mergeWithExisting = false ("Lista separata"): inserisce gli articoli con isImportedSeparate = true
+     *   nell'accordion dedicato "Importazione" sotto al gruppo Extra, senza giorni di utilizzo.
+     *
+     * Restituisce Pair(matchedCount, addedCount)
+     */
+    suspend fun importExternalShoppingList(
+        importedItems: List<com.example.util.ParsedShoppingImportItem>,
+        mergeWithExisting: Boolean
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        if (importedItems.isEmpty()) return@withContext Pair(0, 0)
+
+        // Pre-aggrega eventuali duplicati presenti nella stessa lista importata per (nome normalizzato, unità)
+        data class AggKey(val normalizedName: String, val unit: QuantityUnit)
+        val aggregatedImports = mutableListOf<com.example.util.ParsedShoppingImportItem>()
+        val seenKeys = mutableMapOf<AggKey, Int>()
+        for (item in importedItems) {
+            val cleanName = item.name.trim()
+            if (cleanName.isBlank()) continue
+            val key = AggKey(cleanName.lowercase(), item.unit)
+            val existingIdx = seenKeys[key]
+            if (existingIdx != null) {
+                val prev = aggregatedImports[existingIdx]
+                aggregatedImports[existingIdx] = prev.copy(quantity = prev.quantity + item.quantity)
+            } else {
+                seenKeys[key] = aggregatedImports.size
+                aggregatedImports.add(item.copy(name = cleanName))
+            }
+        }
+
+        val activePlan = mealPlanDao.getActivePlanSync()
+        val currentItems = shoppingListDao.getAllItemsSync().toMutableList()
+        var matchedCount = 0
+        var addedCount = 0
+
+        if (mergeWithExisting) {
+            for (imported in aggregatedImports) {
+                val normalizedName = imported.name.trim().lowercase()
+                // Cerca tra gli alimenti della lista interna (!isImportedSeparate), preferendo stessa unità se presente
+                val sameUnitIdx = currentItems.indexOfFirst {
+                    !it.isImportedSeparate &&
+                        it.name.trim().lowercase() == normalizedName &&
+                        it.unit == imported.unit
+                }
+                val anyUnitIdx = if (sameUnitIdx != -1) sameUnitIdx else currentItems.indexOfFirst {
+                    !it.isImportedSeparate &&
+                        !it.isImportedMergedExtra &&
+                        it.name.trim().lowercase() == normalizedName
+                }
+
+                if (anyUnitIdx != -1) {
+                    val existing = currentItems[anyUnitIdx]
+                    if (existing.isImportedMergedExtra) {
+                        val updated = existing.copy(
+                            quantity = existing.quantity + imported.quantity,
+                            originalQuantity = existing.originalQuantity + imported.quantity,
+                            isPurchased = false
+                        )
+                        currentItems[anyUnitIdx] = updated
+                        shoppingListDao.updateItem(updated)
+                        addedCount++
+                    } else {
+                        // Quantità originale invariata + quantità importata salvata per la casella arancione
+                        val updated = existing.copy(
+                            importedQuantity = imported.quantity,
+                            importedUnit = imported.unit.name
+                        )
+                        currentItems[anyUnitIdx] = updated
+                        shoppingListDao.updateItem(updated)
+                        matchedCount++
+                    }
+                } else {
+                    // Non trovato nella lista originale: aggiungi agli Extra con evidenziazione arancione riga intera
+                    val extraItem = ShoppingListItemEntity(
+                        id = UUID.randomUUID().toString(),
+                        planId = activePlan?.id,
+                        name = imported.name,
+                        quantity = imported.quantity,
+                        originalQuantity = imported.quantity,
+                        pantryQuantity = 0.0,
+                        unit = imported.unit,
+                        isPurchased = false,
+                        isManualExtra = true,
+                        sourceDays = "Extra",
+                        category = FoodCategory.EXTRA_HOUSEHOLD.displayName,
+                        importedQuantity = 0.0,
+                        importedUnit = "",
+                        isImportedSeparate = false,
+                        isImportedMergedExtra = true
+                    )
+                    currentItems.add(extraItem)
+                    shoppingListDao.insertItem(extraItem)
+                    addedCount++
+                }
+            }
+        } else {
+            // Aggiungi separatamente sotto al gruppo Extra (accordion "Importazione", nessun giorno di utilizzo)
+            for (imported in aggregatedImports) {
+                val normalizedName = imported.name.trim().lowercase()
+                val existingSepIdx = currentItems.indexOfFirst {
+                    it.isImportedSeparate &&
+                        it.name.trim().lowercase() == normalizedName &&
+                        it.unit == imported.unit
+                }
+                if (existingSepIdx != -1) {
+                    val existing = currentItems[existingSepIdx]
+                    val newQty = existing.quantity + imported.quantity
+                    val updated = existing.copy(
+                        quantity = newQty,
+                        originalQuantity = existing.originalQuantity + imported.quantity,
+                        isPurchased = false
+                    )
+                    currentItems[existingSepIdx] = updated
+                    shoppingListDao.updateItem(updated)
+                } else {
+                    val separateItem = ShoppingListItemEntity(
+                        id = UUID.randomUUID().toString(),
+                        planId = activePlan?.id,
+                        name = imported.name,
+                        quantity = imported.quantity,
+                        originalQuantity = imported.quantity,
+                        pantryQuantity = 0.0,
+                        unit = imported.unit,
+                        isPurchased = false,
+                        isManualExtra = false,
+                        sourceDays = "",
+                        category = "",
+                        importedQuantity = 0.0,
+                        importedUnit = "",
+                        isImportedSeparate = true
+                    )
+                    currentItems.add(separateItem)
+                    shoppingListDao.insertItem(separateItem)
+                }
+                addedCount++
+            }
+        }
+
+        Pair(matchedCount, addedCount)
     }
 
     /**

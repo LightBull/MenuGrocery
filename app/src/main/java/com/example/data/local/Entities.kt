@@ -80,8 +80,20 @@ data class ShoppingListItemEntity(
     val isPurchased: Boolean = false,
     val isManualExtra: Boolean = false,
     val sourceDays: String = "", // es: "LUN, MAR"
-    val category: String = ""
-)
+    val category: String = "",
+    val importedQuantity: Double = 0.0,
+    val importedUnit: String = "",
+    val isImportedSeparate: Boolean = false,
+    val isImportedMergedExtra: Boolean = false
+) {
+    fun getImportedQuantityUnit(): QuantityUnit {
+        return try {
+            if (importedUnit.isBlank()) unit else QuantityUnit.valueOf(importedUnit)
+        } catch (_: Exception) {
+            unit
+        }
+    }
+}
 
 @Entity(tableName = "app_settings")
 data class AppSettingEntity(

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import com.example.data.model.GradualityPlanConfig
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -58,7 +57,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1285,34 +1283,23 @@ fun EditFoodItemDialog(
                     lang = lang
                 )
 
-                // Selezione Unità di Misura
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Selezione Unità di Misura (Toggle Switch g / pz)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
                         text = com.example.ui.i18n.AppStrings.unitLabel(lang),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QuantityUnit.entries.forEach { unit ->
-                            FilterChip(
-                                selected = selectedUnit == unit,
-                                onClick = { selectedUnit = unit },
-                                label = { Text(unit.getLocalizedName(lang), fontSize = 12.sp) },
-                                leadingIcon = if (selectedUnit == unit) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                } else null
-                            )
-                        }
-                    }
+                    com.example.ui.components.QuantityUnitToggleSwitch(
+                        selectedUnit = selectedUnit,
+                        onUnitSelected = { selectedUnit = it },
+                        lang = lang,
+                        modifier = Modifier.testTag("switch_edit_food_unit")
+                    )
                 }
 
                 // Campo Quantità e Stepper rapidi (+ / -)
@@ -1713,16 +1700,11 @@ fun InlineAddFoodForm(
                     shape = RoundedCornerShape(10.dp)
                 )
 
-                FilterChip(
-                    selected = selectedUnit == QuantityUnit.GRAMS,
-                    onClick = { selectedUnit = QuantityUnit.GRAMS },
-                    label = { Text("${QuantityUnit.GRAMS.getLocalizedName(lang)} (${QuantityUnit.GRAMS.getLocalizedShortName(lang)})", fontSize = 11.sp) }
-                )
-
-                FilterChip(
-                    selected = selectedUnit == QuantityUnit.PIECES,
-                    onClick = { selectedUnit = QuantityUnit.PIECES },
-                    label = { Text("${QuantityUnit.PIECES.getLocalizedName(lang)} (${QuantityUnit.PIECES.getLocalizedShortName(lang)})", fontSize = 11.sp) }
+                com.example.ui.components.QuantityUnitToggleSwitch(
+                    selectedUnit = selectedUnit,
+                    onUnitSelected = { selectedUnit = it },
+                    lang = lang,
+                    modifier = Modifier.testTag("switch_inline_unit")
                 )
             }
 

@@ -27,7 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -315,20 +314,12 @@ fun AddFoodModalBottomSheet(
                     shape = RoundedCornerShape(14.dp)
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = selectedUnit == QuantityUnit.GRAMS,
-                        onClick = { selectedUnit = QuantityUnit.GRAMS },
-                        label = { Text(QuantityUnit.GRAMS.getLocalizedName(lang)) },
-                        modifier = Modifier.testTag("chip_unit_grams")
-                    )
-                    FilterChip(
-                        selected = selectedUnit == QuantityUnit.PIECES,
-                        onClick = { selectedUnit = QuantityUnit.PIECES },
-                        label = { Text(QuantityUnit.PIECES.getLocalizedName(lang)) },
-                        modifier = Modifier.testTag("chip_unit_pieces")
-                    )
-                }
+                QuantityUnitToggleSwitch(
+                    selectedUnit = selectedUnit,
+                    onUnitSelected = { selectedUnit = it },
+                    lang = lang,
+                    modifier = Modifier.testTag("switch_sheet_unit")
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))

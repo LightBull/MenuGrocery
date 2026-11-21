@@ -4,18 +4,24 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,17 +41,22 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,10 +101,15 @@ import com.example.data.model.FoodCategory
 import com.example.data.model.QuantityUnit
 import com.example.ui.theme.CartaDaZucchero
 import com.example.ui.theme.CartaDaZuccheroContainer
+import com.example.ui.theme.ImportedOrangeAccent
+import com.example.ui.theme.ImportedOrangeContainer
 import com.example.ui.theme.SagePrimary
 import com.example.ui.theme.SagePrimaryContainer
 import com.example.ui.theme.TerracottaAccent
 import com.example.ui.viewmodel.MealPlanViewModel
+import com.example.util.ExternalShoppingListParser
+import com.example.util.ParseErrorCode
+import com.example.util.ParsedShoppingImportItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +126,7 @@ fun ShoppingListScreen(
     var showAddExtraDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showDeleteImportedConfirm by remember { mutableStateOf(false) }
     var itemToAdjust by remember { mutableStateOf<ShoppingListItemEntity?>(null) }
 
     val purchasedCount = items.count { it.isPurchased }
@@ -135,10 +152,12 @@ fun ShoppingListScreen(
 
     val unpurchasedItems = remember(items) { items.filter { !it.isPurchased } }
     val purchasedItems = remember(items) { items.filter { it.isPurchased } }
+    val totalImportedSeparateCount = remember(items) { items.count { it.isImportedSeparate } }
 
     var searchQuery by remember { mutableStateOf("") }
     // Accordion: Tutte le categorie aperte per impostazione predefinita (set vuoto di categorie compresse)
     var collapsedCategories by remember { mutableStateOf(setOf<FoodCategory>()) }
+    var isImportedSectionCollapsed by remember { mutableStateOf(false) }
     var isPurchasedSectionCollapsed by remember { mutableStateOf(false) }
 
     val filteredUnpurchasedItems = remember(unpurchasedItems, searchQuery, currentLanguage) {
@@ -149,7 +168,8 @@ fun ShoppingListScreen(
                 it.name.lowercase().contains(q) ||
                 com.example.ui.i18n.AppStrings.translateFoodName(it.name, currentLanguage).lowercase().contains(q) ||
                 it.category.lowercase().contains(q) ||
-                FoodCategory.categorize(it.name, it.isManualExtra, it.category).getLocalizedName(currentLanguage).lowercase().contains(q) ||
+                (!it.isImportedSeparate && FoodCategory.categorize(it.name, it.isManualExtra, it.category).getLocalizedName(currentLanguage).lowercase().contains(q)) ||
+                (it.isImportedSeparate && com.example.ui.i18n.AppStrings.importedSectionTitle(currentLanguage).lowercase().contains(q)) ||
                 it.sourceDays.lowercase().contains(q)
             }
         }
@@ -163,20 +183,27 @@ fun ShoppingListScreen(
                 it.name.lowercase().contains(q) ||
                 com.example.ui.i18n.AppStrings.translateFoodName(it.name, currentLanguage).lowercase().contains(q) ||
                 it.category.lowercase().contains(q) ||
-                FoodCategory.categorize(it.name, it.isManualExtra, it.category).getLocalizedName(currentLanguage).lowercase().contains(q) ||
+                (!it.isImportedSeparate && FoodCategory.categorize(it.name, it.isManualExtra, it.category).getLocalizedName(currentLanguage).lowercase().contains(q)) ||
+                (it.isImportedSeparate && com.example.ui.i18n.AppStrings.importedSectionTitle(currentLanguage).lowercase().contains(q)) ||
                 it.sourceDays.lowercase().contains(q)
             }
         }
     }
 
-    // Raggruppa gli alimenti da comprare per corsie del supermercato (FoodCategory)
+    // Raggruppa gli alimenti da comprare (esclusa la lista separata importata) per corsie del supermercato
     val categorizedItems = remember(filteredUnpurchasedItems) {
         val map = mutableMapOf<FoodCategory, MutableList<ShoppingListItemEntity>>()
         for (item in filteredUnpurchasedItems) {
-            val cat = FoodCategory.categorize(item.name, item.isManualExtra, item.category)
-            map.getOrPut(cat) { mutableListOf() }.add(item)
+            if (!item.isImportedSeparate) {
+                val cat = FoodCategory.categorize(item.name, item.isManualExtra, item.category)
+                map.getOrPut(cat) { mutableListOf() }.add(item)
+            }
         }
         map
+    }
+
+    val filteredUnpurchasedImportedItems = remember(filteredUnpurchasedItems) {
+        filteredUnpurchasedItems.filter { it.isImportedSeparate }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -558,6 +585,90 @@ fun ShoppingListScreen(
                 }
             }
 
+            // Sezione Accordion "Importazione" (sotto al gruppo Extra) per lista importata separatamente
+            val showImportedAccordion = filteredUnpurchasedImportedItems.isNotEmpty() ||
+                (totalImportedSeparateCount > 0 && searchQuery.isBlank())
+            if (showImportedAccordion) {
+                item(key = "imported_section_header") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { isImportedSectionCollapsed = !isImportedSectionCollapsed }
+                            .testTag("header_imported_section"),
+                        color = ImportedOrangeContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, ImportedOrangeAccent.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("📥", fontSize = 16.sp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = com.example.ui.i18n.AppStrings.importedSectionTitle(currentLanguage),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = Color.White
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surface
+                                ) {
+                                    Text(
+                                        text = com.example.ui.i18n.AppStrings.itemsToBuy(filteredUnpurchasedImportedItems.size, currentLanguage),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showDeleteImportedConfirm = true },
+                                    modifier = Modifier.testTag("btn_delete_imported_list")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = com.example.ui.i18n.AppStrings.deleteImportedListTitle(currentLanguage),
+                                        tint = ImportedOrangeAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (isImportedSectionCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                        }
+                    }
+                }
+
+                if (!isImportedSectionCollapsed) {
+                    items(filteredUnpurchasedImportedItems, key = { it.id }) { item ->
+                        ShoppingItemRow(
+                            item = item,
+                            lang = currentLanguage,
+                            onToggle = { viewModel.toggleShoppingItem(item) },
+                            onAdjustQuantity = { itemToAdjust = item },
+                            onDelete = { viewModel.deleteShoppingItem(item.id) }
+                        )
+                    }
+                }
+            }
+
             // Sezione dedicata agli articoli già presi / acquistati (richiudibile)
             if (filteredPurchasedItems.isNotEmpty()) {
                 item(key = "purchased_header") {
@@ -730,17 +841,32 @@ fun ShoppingListScreen(
                 val headerTitle = if (currentLanguage == com.example.data.model.AppLanguage.IT) "🛒 Lista della Spesa - MealPlan\n\n" else "🛒 Shopping List - MealPlan\n\n"
                 val sb = StringBuilder(headerTitle)
                 FoodCategory.entries.forEach { cat ->
-                    val catItems = items.filter { FoodCategory.categorize(it.name, it.isManualExtra) == cat }
+                    val catItems = items.filter { !it.isImportedSeparate && FoodCategory.categorize(it.name, it.isManualExtra, it.category) == cat }
                     if (catItems.isNotEmpty()) {
                         sb.append("${cat.iconEmoji} ${cat.getLocalizedName(currentLanguage)}:\n")
                         catItems.forEach {
                             val check = if (it.isPurchased) "✓" else "□"
                             val qtyStr = if (it.quantity % 1.0 == 0.0) it.quantity.toInt().toString() else String.format("%.1f", it.quantity)
                             val foodName = com.example.ui.i18n.AppStrings.translateFoodName(it.name, currentLanguage)
-                            sb.append("$check $foodName: $qtyStr ${it.unit.getLocalizedShortName(currentLanguage)}\n")
+                            val importedNote = if (it.importedQuantity > 0.0) {
+                                val impQtyStr = if (it.importedQuantity % 1.0 == 0.0) it.importedQuantity.toInt().toString() else String.format("%.1f", it.importedQuantity)
+                                " (+ $impQtyStr ${it.getImportedQuantityUnit().getLocalizedShortName(currentLanguage)})"
+                            } else ""
+                            sb.append("$check $foodName: $qtyStr ${it.unit.getLocalizedShortName(currentLanguage)}$importedNote\n")
                         }
                         sb.append("\n")
                     }
+                }
+                val importedSeparate = items.filter { it.isImportedSeparate }
+                if (importedSeparate.isNotEmpty()) {
+                    sb.append("📥 ${com.example.ui.i18n.AppStrings.importedSectionTitle(currentLanguage)}:\n")
+                    importedSeparate.forEach {
+                        val check = if (it.isPurchased) "✓" else "□"
+                        val qtyStr = if (it.quantity % 1.0 == 0.0) it.quantity.toInt().toString() else String.format("%.1f", it.quantity)
+                        val foodName = com.example.ui.i18n.AppStrings.translateFoodName(it.name, currentLanguage)
+                        sb.append("$check $foodName: $qtyStr ${it.unit.getLocalizedShortName(currentLanguage)}\n")
+                    }
+                    sb.append("\n")
                 }
                 sb.toString()
             }
@@ -767,15 +893,48 @@ fun ShoppingListScreen(
             )
         }
 
-        // Dialog: Importazione e Integrazione/Merge
+        // Dialog: Importazione Lista Esterna (File Excel/CSV/TXT/JSON o Testo Note/Keep)
         if (showImportDialog) {
             ImportShoppingListDialog(
                 lang = currentLanguage,
-                onConfirmImport = { jsonInput, replaceExisting ->
-                    viewModel.importShoppingListFromJson(jsonInput, replaceExisting)
+                onConfirmImport = { parsedItems, mergeWithExisting ->
+                    viewModel.importExternalShoppingList(parsedItems, mergeWithExisting)
                     showImportDialog = false
                 },
                 onDismiss = { showImportDialog = false }
+            )
+        }
+
+        // Dialog: Conferma eliminazione intera lista importata separatamente
+        if (showDeleteImportedConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDeleteImportedConfirm = false },
+                title = {
+                    Text(
+                        text = com.example.ui.i18n.AppStrings.deleteImportedListTitle(currentLanguage),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(com.example.ui.i18n.AppStrings.deleteImportedListConfirmMsg(currentLanguage))
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.clearImportedShoppingList()
+                            showDeleteImportedConfirm = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("btn_confirm_delete_imported_list")
+                    ) {
+                        Text(com.example.ui.i18n.AppStrings.btnDelete(currentLanguage), color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteImportedConfirm = false }) {
+                        Text(com.example.ui.i18n.AppStrings.cancel(currentLanguage))
+                    }
+                }
             )
         }
 
@@ -849,6 +1008,7 @@ fun ConsumedDaysBadges(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShoppingItemRow(
     item: ShoppingListItemEntity,
@@ -858,19 +1018,35 @@ fun ShoppingItemRow(
     onDelete: () -> Unit
 ) {
     val hasPantryAdjustment = item.pantryQuantity > 0.0 || item.quantity != item.originalQuantity
+    val hasImportedMerge = item.importedQuantity > 0.0
     val qtyStr = if (item.quantity % 1.0 == 0.0) item.quantity.toInt().toString() else String.format("%.1f", item.quantity)
     val origStr = if (item.originalQuantity % 1.0 == 0.0) item.originalQuantity.toInt().toString() else String.format("%.1f", item.originalQuantity)
     val pantryStr = if (item.pantryQuantity % 1.0 == 0.0) item.pantryQuantity.toInt().toString() else String.format("%.1f", item.pantryQuantity)
     val unitStr = item.unit.getLocalizedShortName(lang)
+    val importedQtyStr = if (item.importedQuantity % 1.0 == 0.0) item.importedQuantity.toInt().toString() else String.format("%.1f", item.importedQuantity)
+    val importedUnitStr = item.getImportedQuantityUnit().getLocalizedShortName(lang)
+
+    val containerColor = when {
+        item.isImportedMergedExtra && item.isPurchased -> ImportedOrangeContainer.copy(alpha = 0.25f)
+        item.isImportedMergedExtra -> ImportedOrangeContainer.copy(alpha = 0.55f)
+        item.isPurchased -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val containerBorder = if (item.isImportedMergedExtra) {
+        BorderStroke(1.dp, ImportedOrangeAccent.copy(alpha = if (item.isPurchased) 0.3f else 0.5f))
+    } else null
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp))
-            .clickable { onToggle() },
-        color = if (item.isPurchased) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
-        tonalElevation = if (item.isPurchased) 0.dp else 1.dp
+            .clickable { onToggle() }
+            .then(if (item.isImportedMergedExtra) Modifier.testTag("row_imported_merged_${item.id.take(4)}") else Modifier),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = containerBorder,
+        tonalElevation = if (item.isPurchased || item.isImportedMergedExtra) 0.dp else 1.dp
     ) {
         Row(
             modifier = Modifier
@@ -903,10 +1079,10 @@ fun ShoppingItemRow(
 
                     Spacer(modifier = Modifier.height(3.dp))
 
-                    // 2ª RIGA: Chip Quantità (grammi/pezzi) affiancato dai badge dei giorni di consumo
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // 2ª RIGA: Chip Quantità originale + eventuale casella arancione importata + badge giorni di consumo
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Surface(
                             modifier = Modifier
@@ -935,8 +1111,26 @@ fun ShoppingItemRow(
                             }
                         }
 
-                        // Badge dei giorni di consumo (L, Ma, Me, G, V, S, D) affiancato alla quantità (solo per alimenti da piano)
-                        if (!item.isManualExtra && item.sourceDays.isNotBlank()) {
+                        // Casella di tonalità arancione con la quantità della lista importata (modalità Unire)
+                        if (hasImportedMerge) {
+                            Surface(
+                                modifier = Modifier.testTag("badge_imported_qty_${item.id.take(4)}"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = ImportedOrangeContainer,
+                                border = BorderStroke(1.dp, ImportedOrangeAccent)
+                            ) {
+                                Text(
+                                    text = "+ $importedQtyStr $importedUnitStr",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        // Badge dei giorni di consumo (L, Ma, Me, G, V, S, D) affiancato alla quantità (escluso Extra e Importazione)
+                        if (!item.isManualExtra && !item.isImportedSeparate && item.sourceDays.isNotBlank()) {
                             ConsumedDaysBadges(
                                 sourceDays = item.sourceDays,
                                 isManualExtra = false
@@ -1143,15 +1337,11 @@ fun AddManualExtraDialog(
                         modifier = Modifier.weight(1f).testTag("input_extra_qty"),
                         singleLine = true
                     )
-                    FilterChip(
-                        selected = selectedUnit == QuantityUnit.PIECES,
-                        onClick = { selectedUnit = QuantityUnit.PIECES },
-                        label = { Text(QuantityUnit.PIECES.getLocalizedName(lang)) }
-                    )
-                    FilterChip(
-                        selected = selectedUnit == QuantityUnit.GRAMS,
-                        onClick = { selectedUnit = QuantityUnit.GRAMS },
-                        label = { Text(QuantityUnit.GRAMS.getLocalizedName(lang)) }
+                    com.example.ui.components.QuantityUnitToggleSwitch(
+                        selectedUnit = selectedUnit,
+                        onUnitSelected = { selectedUnit = it },
+                        lang = lang,
+                        modifier = Modifier.testTag("switch_extra_unit")
                     )
                 }
             }
@@ -1260,67 +1450,346 @@ fun ShareShoppingListDialog(
 @Composable
 fun ImportShoppingListDialog(
     lang: com.example.data.model.AppLanguage = com.example.data.model.AppLanguage.IT,
-    onConfirmImport: (jsonInput: String, replaceExisting: Boolean) -> Unit,
+    onConfirmImport: (items: List<ParsedShoppingImportItem>, mergeWithExisting: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var jsonInput by remember { mutableStateOf("") }
-    var replaceExisting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var parsedItems by remember { mutableStateOf<List<ParsedShoppingImportItem>>(emptyList()) }
+    var selectedFileName by remember { mutableStateOf<String?>(null) }
+    var parseError by remember { mutableStateOf<String?>(null) }
+    var showPasteInput by remember { mutableStateOf(false) }
+    var rawTextInput by remember { mutableStateOf("") }
+    // Default a true = "Unire" (oppure false = "Aggiungi lista separata")
+    var mergeWithExisting by remember { mutableStateOf(true) }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val result = ExternalShoppingListParser.parseFromUri(context, uri)
+            selectedFileName = result.fileName
+            parsedItems = result.items
+            parseError = when (result.errorCode) {
+                ParseErrorCode.UNSUPPORTED_BINARY_XLS ->
+                    if (lang == com.example.data.model.AppLanguage.IT)
+                        "Formato .xls binario non supportato: salva o esporta come .xlsx o .csv."
+                    else
+                        "Legacy binary .xls not supported: please save/export as .xlsx or .csv."
+                ParseErrorCode.EMPTY_CONTENT ->
+                    if (lang == com.example.data.model.AppLanguage.IT)
+                        "Nessun alimento riconosciuto nel file selezionato."
+                    else
+                        "No food items recognized in the selected file."
+                ParseErrorCode.READ_FAILED ->
+                    if (lang == com.example.data.model.AppLanguage.IT)
+                        "Impossibile leggere il file selezionato."
+                    else
+                        "Unable to read the selected file."
+                null -> null
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(com.example.ui.i18n.AppStrings.dialogImportTitle(lang)) },
+        title = { Text(com.example.ui.i18n.AppStrings.dialogImportTitle(lang), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = com.example.ui.i18n.AppStrings.importExplanation(lang),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedTextField(
-                    value = jsonInput,
-                    onValueChange = { jsonInput = it },
-                    label = { Text("Payload JSON") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(110.dp)
-                        .testTag("input_import_json")
-                )
+                // Selezione File Esterno (Excel, Google Fogli CSV/TSV, TXT, JSON)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            filePickerLauncher.launch(
+                                arrayOf(
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "text/csv",
+                                    "text/comma-separated-values",
+                                    "text/tab-separated-values",
+                                    "text/plain",
+                                    "application/json",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("btn_pick_import_file"),
+                        colors = ButtonDefaults.buttonColors(containerColor = SagePrimary),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(com.example.ui.i18n.AppStrings.importSelectFileBtn(lang), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
 
+                    OutlinedButton(
+                        onClick = { showPasteInput = !showPasteInput },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("btn_toggle_paste_import")
+                    ) {
+                        Icon(imageVector = Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                // File selezionato
+                if (!selectedFileName.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = SagePrimaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, tint = SagePrimary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = selectedFileName!!,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // Sezione opzionale Incolla Testo (Keep / Note)
+                if (showPasteInput) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = com.example.ui.i18n.AppStrings.importPasteNotesToggle(lang),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = rawTextInput,
+                            onValueChange = { rawTextInput = it },
+                            placeholder = {
+                                Text(
+                                    if (lang == com.example.data.model.AppLanguage.IT)
+                                        "Es.\nPollo 500 g\nUova x6\nBanane 4 pz"
+                                    else
+                                        "E.g.\nChicken 500 g\nEggs x6\nBananas 4 pcs",
+                                    fontSize = 11.sp
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(96.dp)
+                                .testTag("input_import_raw_text")
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val parsed = ExternalShoppingListParser.parseRawText(rawTextInput)
+                                parsedItems = parsed
+                                selectedFileName = null
+                                parseError = if (parsed.isEmpty()) {
+                                    if (lang == com.example.data.model.AppLanguage.IT)
+                                        "Nessun alimento riconosciuto nel testo."
+                                    else
+                                        "No food items recognized in pasted text."
+                                } else null
+                            },
+                            enabled = rawTextInput.isNotBlank(),
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .testTag("btn_parse_pasted_text"),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(if (lang == com.example.data.model.AppLanguage.IT) "Analizza elenco" else "Parse list", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                if (!parseError.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = TerracottaAccent.copy(alpha = 0.2f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = parseError!!,
+                            fontSize = 11.sp,
+                            color = TerracottaAccent,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
+
+                // Tabella di anteprima degli alimenti parsati (Nome | Quantità | Unità)
+                if (parsedItems.isNotEmpty()) {
+                    Text(
+                        text = com.example.ui.i18n.AppStrings.importPreviewTableTitle(parsedItems.size, lang),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = SagePrimary
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 200.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            // Intestazione tabella
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (lang == com.example.data.model.AppLanguage.IT) "Alimento" else "Food",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (lang == com.example.data.model.AppLanguage.IT) "Qtà" else "Qty",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(42.dp)
+                                )
+                                Text(
+                                    text = if (lang == com.example.data.model.AppLanguage.IT) "Unità" else "Unit",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(58.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.width(24.dp))
+                            }
+
+                            parsedItems.forEachIndexed { idx, rowItem ->
+                                val qStr = if (rowItem.quantity % 1.0 == 0.0) rowItem.quantity.toInt().toString() else String.format("%.1f", rowItem.quantity)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = rowItem.name,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f),
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = qStr,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.width(42.dp),
+                                        color = Color.White
+                                    )
+                                    Box(
+                                        modifier = Modifier.width(58.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        com.example.ui.components.QuantityUnitToggleSwitch(
+                                            selectedUnit = rowItem.unit,
+                                            onUnitSelected = { newUnit ->
+                                                parsedItems = parsedItems.toMutableList().apply {
+                                                    set(idx, rowItem.copy(unit = newUnit))
+                                                }
+                                            },
+                                            lang = lang,
+                                            compact = true,
+                                            modifier = Modifier.testTag("switch_import_unit_$idx")
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            parsedItems = parsedItems.filterNot { it.id == rowItem.id }
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = com.example.ui.i18n.AppStrings.deleteFood(lang),
+                                            modifier = Modifier.size(14.dp),
+                                            tint = Color.White.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Scelta modalità PRIMA di avviare l'importazione
                 Text(
                     text = com.example.ui.i18n.AppStrings.importModeTitle(lang),
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
                 )
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { mergeWithExisting = true }
+                        .padding(vertical = 2.dp)
+                ) {
                     RadioButton(
-                        selected = !replaceExisting,
-                        onClick = { replaceExisting = false }
+                        selected = mergeWithExisting,
+                        onClick = { mergeWithExisting = true }
                     )
                     Text(com.example.ui.i18n.AppStrings.importModeMerge(lang), fontSize = 12.sp)
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { mergeWithExisting = false }
+                        .padding(vertical = 2.dp)
+                ) {
                     RadioButton(
-                        selected = replaceExisting,
-                        onClick = { replaceExisting = true }
+                        selected = !mergeWithExisting,
+                        onClick = { mergeWithExisting = false }
                     )
-                    Text(com.example.ui.i18n.AppStrings.importModeReplace(lang), fontSize = 12.sp)
+                    Text(com.example.ui.i18n.AppStrings.importModeSeparate(lang), fontSize = 12.sp)
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (jsonInput.isNotBlank()) {
-                        onConfirmImport(jsonInput.trim(), replaceExisting)
+                    if (parsedItems.isNotEmpty()) {
+                        onConfirmImport(parsedItems, mergeWithExisting)
                     }
                 },
-                enabled = jsonInput.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = SagePrimary)
+                enabled = parsedItems.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = SagePrimary),
+                modifier = Modifier.testTag("btn_confirm_import")
             ) {
-                Text(com.example.ui.i18n.AppStrings.importAction(lang))
+                Text(com.example.ui.i18n.AppStrings.importAction(lang), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

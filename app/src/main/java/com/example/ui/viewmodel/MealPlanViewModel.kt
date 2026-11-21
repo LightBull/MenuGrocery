@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -62,6 +63,7 @@ class MealPlanViewModel(application: Application) : AndroidViewModel(application
     val activePlan: StateFlow<MealPlanEntity?>
     val allPlans: StateFlow<List<MealPlanEntity>>
     val shoppingList: StateFlow<List<ShoppingListItemEntity>>
+    val weeklyPlanMacros: StateFlow<Map<String, NutritionalSummary>>
 
     // Giorno della settimana selezionato (1 = Lun, 7 = Dom)
     private val _selectedDay = MutableStateFlow(calculateCurrentDayIndex())
@@ -182,6 +184,37 @@ class MealPlanViewModel(application: Application) : AndroidViewModel(application
             viewModelScope,
             SharingStarted.WhileSubscribed(5000),
             emptyList()
+        )
+
+        weeklyPlanMacros = combine(
+            repository.getAllMealsFlow(),
+            repository.getAllFoodItemsFlow()
+        ) { meals, foodItems ->
+            val mealIdToPlanId = meals.associate { it.id to it.planId }
+            val totalsByPlan = mutableMapOf<String, DoubleArray>() // [kcal, prot, carbs, fat]
+
+            for (item in foodItems) {
+                val planId = mealIdToPlanId[item.mealId] ?: continue
+                val factor = if (item.unit == QuantityUnit.GRAMS) item.quantity / 100.0 else item.quantity
+                val acc = totalsByPlan.getOrPut(planId) { DoubleArray(4) }
+                acc[0] += item.calories * factor
+                acc[1] += item.protein * factor
+                acc[2] += item.carbs * factor
+                acc[3] += item.fat * factor
+            }
+
+            totalsByPlan.mapValues { (_, acc) ->
+                NutritionalSummary(
+                    calories = acc[0],
+                    protein = acc[1],
+                    carbs = acc[2],
+                    fat = acc[3]
+                )
+            }
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            emptyMap()
         )
 
         // Inizializza piano predefinito se primo avvio e risincronizza allarmi attivi
@@ -373,10 +406,51 @@ class MealPlanViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun clearImportedShoppingList() {
+        viewModelScope.launch {
+            repository.clearImportedSeparateItems()
+            _userFeedbackMessage.value = if (_currentLanguage.value == com.example.data.model.AppLanguage.IT) {
+                "Lista importata eliminata."
+            } else {
+                "Imported list deleted."
+            }
+        }
+    }
+
+    fun importExternalShoppingList(
+        importedItems: List<com.example.util.ParsedShoppingImportItem>,
+        mergeWithExisting: Boolean
+    ) {
+        if (importedItems.isEmpty()) return
+        viewModelScope.launch {
+            val (matchedCount, addedCount) = repository.importExternalShoppingList(
+                importedItems = importedItems,
+                mergeWithExisting = mergeWithExisting
+            )
+            _userFeedbackMessage.value = if (mergeWithExisting) {
+                if (_currentLanguage.value == com.example.data.model.AppLanguage.IT) {
+                    "Unione completata: $matchedCount in comune evidenziati in arancione, $addedCount aggiunti agli Extra."
+                } else {
+                    "Merge complete: $matchedCount common items highlighted in orange, $addedCount added to Extra."
+                }
+            } else {
+                if (_currentLanguage.value == com.example.data.model.AppLanguage.IT) {
+                    "Importati $addedCount articoli nella sezione dedicata 'Importazione'."
+                } else {
+                    "Imported $addedCount items into the dedicated 'Imported' section."
+                }
+            }
+        }
+    }
+
     fun resetShoppingList() {
         viewModelScope.launch {
             repository.resetShoppingListPurchasedStatus()
-            _userFeedbackMessage.value = "Lista ripristinata: tutti gli articoli sono contrassegnati come da prendere!"
+            _userFeedbackMessage.value = if (_currentLanguage.value == com.example.data.model.AppLanguage.IT) {
+                "Lista ripristinata: articoli da prendere e quantità originali ristabilite!"
+            } else {
+                "List reset: items unmarked and original quantities restored!"
+            }
         }
     }
 

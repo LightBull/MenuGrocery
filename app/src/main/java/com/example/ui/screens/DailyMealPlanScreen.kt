@@ -53,7 +53,9 @@ import com.example.data.model.FoodCategory
 import com.example.data.model.FoodItemModel
 import com.example.data.model.MealWithItems
 import com.example.data.model.QuantityUnit
+import com.example.data.model.NutritionalSummary
 import com.example.ui.components.DailyNutritionalCard
+import com.example.ui.components.PlanWeeklyMacrosStrip
 import com.example.ui.components.StickyDaySelectorBar
 import com.example.ui.components.DefrostBadge
 import com.example.ui.theme.CartaDaZucchero
@@ -85,6 +87,7 @@ fun DailyMealPlanScreen(
     val selectedDay by viewModel.selectedDay.collectAsState()
     val mealsForDay by viewModel.mealsForSelectedDay.collectAsState()
     val dailySummary by viewModel.dailySummary.collectAsState()
+    val weeklyPlanMacros by viewModel.weeklyPlanMacros.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
 
     val listState = rememberLazyListState()
@@ -169,53 +172,67 @@ fun DailyMealPlanScreen(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 2.dp
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = SagePrimaryContainer
-                        ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = SagePrimaryContainer
+                            ) {
+                                Text(
+                                    text = com.example.ui.i18n.AppStrings.activePlanHeader(currentLanguage),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SagePrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = com.example.ui.i18n.AppStrings.activePlanHeader(currentLanguage),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                fontSize = 10.sp,
+                                text = com.example.ui.i18n.AppStrings.translatePlanTitle(
+                                    activePlan?.title ?: com.example.ui.i18n.AppStrings.noActivePlan(currentLanguage),
+                                    currentLanguage
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = SagePrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
+                            val planNotes = com.example.ui.i18n.AppStrings.translatePlanNotes(activePlan?.notes, currentLanguage)
+                            if (!planNotes.isNullOrBlank()) {
+                                Text(
+                                    text = planNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = com.example.ui.i18n.AppStrings.translatePlanTitle(
-                                activePlan?.title ?: com.example.ui.i18n.AppStrings.noActivePlan(currentLanguage),
-                                currentLanguage
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        val planNotes = com.example.ui.i18n.AppStrings.translatePlanNotes(activePlan?.notes, currentLanguage)
-                        if (!planNotes.isNullOrBlank()) {
-                            Text(
-                                text = planNotes,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+
+                        FilledTonalButton(
+                            onClick = onNavigateToPlans,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("btn_switch_plan")
+                        ) {
+                            Text(com.example.ui.i18n.AppStrings.changePlan(currentLanguage), fontSize = 12.sp)
                         }
                     }
 
-                    FilledTonalButton(
-                        onClick = onNavigateToPlans,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("btn_switch_plan")
-                    ) {
-                        Text(com.example.ui.i18n.AppStrings.changePlan(currentLanguage), fontSize = 12.sp)
+                    activePlan?.let { plan ->
+                        val weeklySummary = weeklyPlanMacros[plan.id] ?: NutritionalSummary()
+                        PlanWeeklyMacrosStrip(
+                            summary = weeklySummary,
+                            lang = currentLanguage,
+                            modifier = Modifier.testTag("weekly_macros_active_plan_card")
+                        )
                     }
                 }
             }

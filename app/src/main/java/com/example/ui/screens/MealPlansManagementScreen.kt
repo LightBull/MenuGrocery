@@ -55,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.MealPlanEntity
+import com.example.data.model.NutritionalSummary
+import com.example.ui.components.PlanWeeklyMacrosStrip
 import com.example.ui.theme.SagePrimary
 import com.example.ui.theme.SagePrimaryContainer
 import com.example.ui.theme.TerracottaAccent
@@ -72,6 +74,7 @@ fun MealPlansManagementScreen(
 ) {
     val plans by viewModel.allPlans.collectAsState()
     val activePlan by viewModel.activePlan.collectAsState()
+    val weeklyPlanMacros by viewModel.weeklyPlanMacros.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
 
     // Stato per apertura dell'Editor a schermo intero
@@ -121,9 +124,11 @@ fun MealPlansManagementScreen(
         ) {
             items(plans, key = { it.id }) { plan ->
                 val isActive = plan.id == activePlan?.id
+                val weeklySummary = weeklyPlanMacros[plan.id] ?: NutritionalSummary()
                 SwipeableMealPlanCard(
                     plan = plan,
                     isActive = isActive,
+                    weeklySummary = weeklySummary,
                     lang = currentLanguage,
                     onEdit = { editingPlan = plan },
                     onActivate = {
@@ -295,6 +300,7 @@ fun MealPlansManagementScreen(
 fun SwipeableMealPlanCard(
     plan: MealPlanEntity,
     isActive: Boolean,
+    weeklySummary: NutritionalSummary,
     lang: com.example.data.model.AppLanguage,
     onEdit: () -> Unit,
     onActivate: () -> Unit,
@@ -473,6 +479,13 @@ fun SwipeableMealPlanCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                PlanWeeklyMacrosStrip(
+                    summary = weeklySummary,
+                    lang = lang,
+                    modifier = Modifier.testTag("weekly_macros_plan_${plan.id.take(4)}")
+                )
 
                 Spacer(modifier = Modifier.height(12.dp))
 

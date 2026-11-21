@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,8 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,13 +65,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AppLanguage
 import com.example.data.model.DayOfWeekInfo
 import com.example.data.model.FoodCategory
 import com.example.data.model.MealType
 import com.example.data.model.NutritionalSummary
+import com.example.data.model.QuantityUnit
 import com.example.ui.theme.CartaDaZucchero
 import com.example.ui.theme.CartaDaZuccheroContainer
 import com.example.ui.theme.SagePrimary
@@ -237,6 +253,75 @@ fun MacroPill(label: String, value: String, color: Color) {
             fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
         )
+    }
+}
+
+@Composable
+fun PlanWeeklyMacrosStrip(
+    summary: NutritionalSummary,
+    lang: com.example.data.model.AppLanguage = com.example.data.model.AppLanguage.IT,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = com.example.ui.i18n.AppStrings.weeklyTotalLabel(lang),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = TerracottaAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "${summary.calories.toInt()} kcal",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                MacroPill(
+                    label = com.example.ui.i18n.AppStrings.proteinAbbrev(lang),
+                    value = "${summary.protein.toInt()}g",
+                    color = SagePrimary
+                )
+                MacroPill(
+                    label = com.example.ui.i18n.AppStrings.carbsAbbrev(lang),
+                    value = "${summary.carbs.toInt()}g",
+                    color = CartaDaZucchero
+                )
+                MacroPill(
+                    label = com.example.ui.i18n.AppStrings.fatAbbrev(lang),
+                    value = "${summary.fat.toInt()}g",
+                    color = TerracottaAccent
+                )
+            }
+        }
     }
 }
 
@@ -931,4 +1016,139 @@ fun CopyMealDialog(
     )
 }
 
+/**
+ * Toggle Switch stile M3 per alternare tra Grammi (sinistra: g) e Pezzi (destra: pz / pcs),
+ * mostrando entrambe le sigle all'interno dello switch: la scelta attiva nel cursore bianco
+ * e l'alternativa nella metà scoperta della traccia verde salvia.
+ */
+@Composable
+fun QuantityUnitToggleSwitch(
+    selectedUnit: QuantityUnit,
+    onUnitSelected: (QuantityUnit) -> Unit,
+    lang: AppLanguage = AppLanguage.IT,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val isPieces = selectedUnit == QuantityUnit.PIECES
+    val gramsLabel = QuantityUnit.GRAMS.getLocalizedShortName(lang)
+    val piecesLabel = QuantityUnit.PIECES.getLocalizedShortName(lang)
+    val activeLabel = if (isPieces) piecesLabel else gramsLabel
+    val accessibilityText = "${selectedUnit.getLocalizedName(lang)} ($activeLabel)"
 
+    val trackWidth = if (compact) 56.dp else 66.dp
+    val trackHeight = if (compact) 28.dp else 34.dp
+    val innerPadding = if (compact) 2.dp else 3.dp
+    val thumbWidth = (trackWidth - innerPadding * 2) / 2
+    val thumbHeight = trackHeight - innerPadding * 2
+    val minTouchHeight = if (compact) 36.dp else 48.dp
+
+    val thumbOffsetX by animateDpAsState(
+        targetValue = if (isPieces) thumbWidth else 0.dp,
+        animationSpec = spring(stiffness = 500f),
+        label = "unit_switch_thumb_offset"
+    )
+
+    Box(
+        modifier = modifier
+            .heightIn(min = minTouchHeight)
+            .clip(CircleShape)
+            .toggleable(
+                value = isPieces,
+                role = Role.Switch,
+                onValueChange = { checked ->
+                    onUnitSelected(if (checked) QuantityUnit.PIECES else QuantityUnit.GRAMS)
+                }
+            )
+            .semantics {
+                contentDescription = accessibilityText
+                stateDescription = activeLabel
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.size(width = trackWidth, height = trackHeight),
+            shape = CircleShape,
+            color = SagePrimaryContainer,
+            border = BorderStroke(1.dp, SagePrimary)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = gramsLabel,
+                            fontSize = if (compact) 9.5.sp else 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = 0.88f),
+                            letterSpacing = (-0.2).sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = piecesLabel,
+                            fontSize = if (compact) {
+                                if (piecesLabel.length >= 3) 8.5.sp else 9.5.sp
+                            } else {
+                                if (piecesLabel.length >= 3) 10.sp else 11.sp
+                            },
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = 0.88f),
+                            letterSpacing = (-0.3).sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .offset { IntOffset(thumbOffsetX.roundToPx(), 0) }
+                        .size(width = thumbWidth, height = thumbHeight),
+                    shape = CircleShape,
+                    color = Color.White,
+                    shadowElevation = 2.dp
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = activeLabel,
+                            fontSize = if (compact) {
+                                if (activeLabel.length >= 3) 8.5.sp else 9.5.sp
+                            } else {
+                                if (activeLabel.length >= 3) 10.sp else 11.sp
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SagePrimaryContainer,
+                            letterSpacing = (-0.3).sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

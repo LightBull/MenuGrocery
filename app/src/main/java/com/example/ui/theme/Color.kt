@@ -18,6 +18,9 @@ val TerracottaAccent = Color(0xFFE27661)
 val TerracottaContainer = Color(0xFF6D362C)
 val OnTerracottaContainer = Color(0xFFFFFFFF)
 
+val ImportedOrangeAccent = Color(0xFFF59E42)
+val ImportedOrangeContainer = Color(0xFF6B3E14)
+
 // Sfondi e Superfici ad alto contrasto per testi bianchi (0xFFFFFFFF)
 val PannaBackground = Color(0xFF141715)
 val PannaSurface = Color(0xFF1E2320)

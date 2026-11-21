@@ -66,6 +66,9 @@ interface MealDao {
     @Query("SELECT * FROM meals WHERE planId = :planId")
     suspend fun getMealsForPlanSync(planId: String): List<MealEntity>
 
+    @Query("SELECT * FROM meals")
+    fun getAllMeals(): Flow<List<MealEntity>>
+
     @Query("SELECT * FROM meals WHERE id = :id LIMIT 1")
     suspend fun getMealById(id: String): MealEntity?
 
@@ -98,6 +101,9 @@ interface MealFoodItemDao {
 
     @Query("SELECT * FROM meal_food_items WHERE name LIKE '%' || :query || '%' GROUP BY name ORDER BY name ASC")
     suspend fun searchLocalPreviousFoods(query: String): List<MealFoodItemEntity>
+
+    @Query("SELECT * FROM meal_food_items")
+    fun getAllFoodItems(): Flow<List<MealFoodItemEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(item: MealFoodItemEntity)
@@ -149,6 +155,12 @@ interface ShoppingListDao {
 
     @Query("DELETE FROM shopping_list_items WHERE isPurchased = 1")
     suspend fun clearPurchased()
+
+    @Query("DELETE FROM shopping_list_items WHERE isImportedSeparate = 1")
+    suspend fun clearImportedSeparateItems()
+
+    @Query("DELETE FROM shopping_list_items WHERE isImportedMergedExtra = 1")
+    suspend fun clearImportedMergedExtraItems()
 
     @Query("UPDATE shopping_list_items SET isPurchased = :isPurchased WHERE id = :id")
     suspend fun updatePurchasedStatus(id: String, isPurchased: Boolean)

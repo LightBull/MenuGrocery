@@ -16,6 +16,27 @@ object AppReleaseNotesProvider {
 
     val RELEASES: List<ReleaseInfo> = listOf(
         ReleaseInfo(
+            versionCode = 16,
+            versionName = "16.0",
+            releaseDate = "Novembre 2026",
+            highlightsIt = listOf(
+                "Importazione guidata della lista spesa da Excel (.xlsx), Fogli (.csv/.tsv), Keep/Note (.txt o testo) con tabella di anteprima",
+                "Doppia modalità di importazione: Unione con evidenziazione arancione su alimenti comuni e nuove righe in Extra, oppure sezione separata 'Importazione' sotto Extra",
+                "Eliminazione rapida dell'intera lista importata nella sezione dedicata",
+                "Ripristino completo della lista della spesa: ripristina quantità originali ed elimina le aggiunte dell'unione",
+                "Nuovi toggle switch con didascalia 'g' e 'pz' visibili sia nel cursore che nella traccia per scegliere l'unità (Extra, Piani e versione compatta in Importazione)",
+                "Riepilogo settimanale totale di Kcal, Proteine, Carboidrati e Grassi sulle card dei piani in 'I Miei Piani' e 'Lista Pasti'"
+            ),
+            highlightsEn = listOf(
+                "Guided shopping list import from Excel (.xlsx), Sheets (.csv/.tsv), and Keep/Notes (.txt or pasted text) with preview table",
+                "Dual import modes: Merge highlighting imported quantities in orange on common items and full orange rows for new Extra items, or a separate 'Imported' section below Extra",
+                "Quick one-tap deletion of the entire separate imported list",
+                "Complete shopping list Reset restores original/pantry quantities and removes merged Extra additions",
+                "New toggle switches showing 'g' and 'pcs' inside both the thumb and track across Extra, Meal Plans, and a compact version in the Import preview table",
+                "Weekly total Kcal, Protein, Carbs, and Fat displayed on meal plan cards in both 'My Plans' and 'Meal List'"
+            )
+        ),
+        ReleaseInfo(
             versionCode = 15,
             versionName = "15.0",
             releaseDate = "Novembre 2026",

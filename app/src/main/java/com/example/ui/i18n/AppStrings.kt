@@ -418,33 +418,68 @@ object AppStrings {
     }
 
     fun dialogImportTitle(lang: AppLanguage): String = when (lang) {
-        AppLanguage.IT -> "Importa / Unisci Lista"
-        AppLanguage.EN -> "Import / Merge List"
+        AppLanguage.IT -> "Importa Lista della Spesa"
+        AppLanguage.EN -> "Import Shopping List"
     }
 
     fun importExplanation(lang: AppLanguage): String = when (lang) {
-        AppLanguage.IT -> "Incolla il payload JSON della lista della spesa condivisa."
-        AppLanguage.EN -> "Paste the JSON payload of the shared shopping list."
+        AppLanguage.IT -> "Seleziona un file esterno (Excel .xlsx, Google Fogli .csv/.tsv, Note .txt o .json) oppure incolla un elenco copiato da Keep/Note."
+        AppLanguage.EN -> "Select an external file (Excel .xlsx, Google Sheets .csv/.tsv, Notes .txt, or .json) or paste a list copied from Keep/Notes."
+    }
+
+    fun importSelectFileBtn(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Seleziona File"
+        AppLanguage.EN -> "Select File"
+    }
+
+    fun importPasteNotesToggle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Incolla testo (Keep / Note)"
+        AppLanguage.EN -> "Paste text (Keep / Notes)"
+    }
+
+    fun importPreviewTableTitle(count: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Tabella alimenti rilevati ($count)"
+        AppLanguage.EN -> "Detected items table ($count)"
     }
 
     fun importModeTitle(lang: AppLanguage): String = when (lang) {
-        AppLanguage.IT -> "Modalità di importazione:"
-        AppLanguage.EN -> "Import mode:"
+        AppLanguage.IT -> "Scegli come importare:"
+        AppLanguage.EN -> "Choose import mode:"
     }
 
     fun importModeMerge(lang: AppLanguage): String = when (lang) {
-        AppLanguage.IT -> "Unisci alla lista esistente (somma le quantità)"
-        AppLanguage.EN -> "Merge into existing list (add quantities)"
+        AppLanguage.IT -> "Unire (comuni e nuovi in Extra evidenziati in arancione)"
+        AppLanguage.EN -> "Merge (matches and new Extra items highlighted in orange)"
     }
 
-    fun importModeReplace(lang: AppLanguage): String = when (lang) {
-        AppLanguage.IT -> "Sostituisci interamente la lista attuale"
-        AppLanguage.EN -> "Completely replace current list"
+    fun importModeSeparate(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Aggiungi lista separata (sezione Importazione sotto Extra)"
+        AppLanguage.EN -> "Add separate list (Imported section below Extra)"
     }
 
     fun importAction(lang: AppLanguage): String = when (lang) {
         AppLanguage.IT -> "Importa"
         AppLanguage.EN -> "Import"
+    }
+
+    fun importedSectionTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Importazione"
+        AppLanguage.EN -> "Imported"
+    }
+
+    fun deleteImportedListTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Elimina lista importata"
+        AppLanguage.EN -> "Delete imported list"
+    }
+
+    fun deleteImportedListConfirmMsg(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Vuoi eliminare tutti gli articoli nella sezione Importazione?"
+        AppLanguage.EN -> "Do you want to delete all items in the Imported section?"
+    }
+
+    fun weeklyTotalLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Totale settimana"
+        AppLanguage.EN -> "Weekly total"
     }
 
     fun adjustPantryExplanation(lang: AppLanguage): String = when (lang) {
