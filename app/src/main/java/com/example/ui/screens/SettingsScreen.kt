@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Dataset
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -100,6 +101,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val currentLanguage by viewModel.currentLanguage.collectAsState()
+    val showNutritionalData by viewModel.showNutritionalData.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val subscriptionState by viewModel.subscriptionState.collectAsState()
     val context = LocalContext.current
@@ -489,6 +491,99 @@ fun SettingsScreen(
                             onClick = { viewModel.setLanguage(AppLanguage.EN) },
                             testTag = "radio_lang_en"
                         )
+                    }
+                }
+            }
+
+            // Sezione Visualizzazione Dati Nutrizionali
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = SagePrimaryContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = SagePrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = AppStrings.nutritionDisplaySectionTitle(currentLanguage),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = AppStrings.nutritionDisplaySectionSubtitle(currentLanguage),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = AppStrings.nutritionDisplayToggleTitle(currentLanguage),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = AppStrings.nutritionDisplayToggleSubtitle(currentLanguage),
+                                    fontSize = 11.sp,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    lineHeight = 15.sp
+                                )
+                            }
+
+                            Switch(
+                                checked = showNutritionalData,
+                                onCheckedChange = { isChecked ->
+                                    viewModel.setShowNutritionalData(isChecked)
+                                },
+                                modifier = Modifier.testTag("switch_show_nutritional_data"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = SagePrimary
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1041,9 +1136,9 @@ fun SettingsScreen(
                                             isCheckingUpdates = false
                                             viewModel.postFeedbackMessage(
                                                 if (currentLanguage == AppLanguage.IT)
-                                                    "Controllo aggiornamenti completato: app aggiornata alla v${com.example.BuildConfig.VERSION_NAME}"
+                                                    "Impossibile verificare aggiornamenti su Play Store. Versione installata: v${com.example.BuildConfig.VERSION_NAME}"
                                                 else
-                                                    "Update check completed: app is on v${com.example.BuildConfig.VERSION_NAME}"
+                                                    "Unable to check Google Play Store for updates. Installed version: v${com.example.BuildConfig.VERSION_NAME}"
                                             )
                                         }
                                     )

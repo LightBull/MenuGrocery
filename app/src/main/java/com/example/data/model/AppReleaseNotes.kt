@@ -16,6 +16,27 @@ object AppReleaseNotesProvider {
 
     val RELEASES: List<ReleaseInfo> = listOf(
         ReleaseInfo(
+            versionCode = 17,
+            versionName = "17.0",
+            releaseDate = "Dicembre 2026",
+            highlightsIt = listOf(
+                "Copia completa di un intero piano nutrizionale con nome personalizzabile sia dalle card sia dall'editor",
+                "Nuova configurazione della gradualità per singolo pasto con accordion Pasto → Categoria chiusi all'avvio e ricerca con espansione automatica",
+                "Interruttore unico nelle Impostazioni per mostrare o nascondere tutti i dati nutrizionali in lista pasti e piani alimentari",
+                "Condivisione lista della spesa con esclusione automatica degli articoli già presi (testo e JSON) tramite selettore dedicato",
+                "Icona di importazione nella lista della spesa ridimensionata e allineata alle altre azioni",
+                "Risolta l'eliminazione delle righe nell'editor del piano tra giorni diversi e dopo il riordino degli alimenti"
+            ),
+            highlightsEn = listOf(
+                "Copy an entire nutritional plan with a customizable name from both plan cards and the plan editor",
+                "Per-meal graduality setup with nested Meal → Category accordions closed on startup and auto-expanding search",
+                "Single Settings toggle to show or hide all nutritional data across meal list and meal plans",
+                "Shopping list sharing excludes already purchased items in both text and JSON formats with a dialog toggle",
+                "Resized and aligned shopping list import icon in the top header bar",
+                "Fixed food row deletion in the plan editor across day switches and item reordering"
+            )
+        ),
+        ReleaseInfo(
             versionCode = 16,
             versionName = "16.0",
             releaseDate = "Novembre 2026",
@@ -160,10 +181,15 @@ object AppReleaseNotesProvider {
     fun getReleaseInfo(versionCode: Int): ReleaseInfo {
         return RELEASES.firstOrNull { it.versionCode == versionCode }
             ?: if (versionCode > (RELEASES.firstOrNull()?.versionCode ?: 0)) {
+                val resolvedName = if (versionCode == com.example.BuildConfig.VERSION_CODE) {
+                    com.example.BuildConfig.VERSION_NAME
+                } else {
+                    "$versionCode.0"
+                }
                 // Nuova versione futura non ancora inserita nel codice: mostra l'ultima nota disponibile
                 getLatestRelease().copy(
                     versionCode = versionCode,
-                    versionName = "$versionCode.0"
+                    versionName = resolvedName
                 )
             } else {
                 getLatestRelease()

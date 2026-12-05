@@ -1020,10 +1020,11 @@ class MealPlanRepository(
         }
     }
 
-    suspend fun duplicatePlan(sourcePlanId: String): String = withContext(Dispatchers.IO) {
+    suspend fun duplicatePlan(sourcePlanId: String, customTitle: String? = null): String = withContext(Dispatchers.IO) {
         val sourcePlan = mealPlanDao.getPlanById(sourcePlanId) ?: return@withContext ""
         val newPlanId = UUID.randomUUID().toString()
-        val newTitle = "${sourcePlan.title} (Copia)"
+        val trimmedCustom = customTitle?.trim()?.takeIf { it.isNotBlank() }
+        val newTitle = trimmedCustom ?: "${sourcePlan.title} (Copia)"
 
         val duplicatedPlan = MealPlanEntity(
             id = newPlanId,
@@ -1055,6 +1056,67 @@ class MealPlanRepository(
                 )
             }
             mealFoodItemDao.insertItems(newItems)
+        }
+        newPlanId
+    }
+
+    suspend fun duplicatePlanFromSnapshot(
+        title: String,
+        notes: String?,
+        daysMeals: Map<Int, List<MealWithItems>>,
+        gradualityConfigJson: String? = null
+    ): String = withContext(Dispatchers.IO) {
+        val newPlanId = UUID.randomUUID().toString()
+        val finalTitle = title.trim()
+        if (finalTitle.isBlank()) return@withContext ""
+
+        database.withTransaction {
+            val newPlan = MealPlanEntity(
+                id = newPlanId,
+                title = finalTitle,
+                isActive = false,
+                createdAt = System.currentTimeMillis(),
+                notes = notes?.ifBlank { null },
+                gradualityConfigJson = gradualityConfigJson
+            )
+            mealPlanDao.insertPlan(newPlan)
+
+            for (day in 1..7) {
+                val dayMeals = daysMeals[day] ?: emptyList()
+                for (type in MealType.entries) {
+                    val mealData = dayMeals.firstOrNull { it.mealType == type }
+                    val newMealId = UUID.randomUUID().toString()
+                    mealDao.insertMeal(
+                        MealEntity(
+                            id = newMealId,
+                            planId = newPlanId,
+                            dayOfWeek = day,
+                            mealType = type
+                        )
+                    )
+
+                    if (mealData != null && mealData.items.isNotEmpty()) {
+                        val copiedItems = mealData.items.map { item ->
+                            MealFoodItemEntity(
+                                id = UUID.randomUUID().toString(),
+                                mealId = newMealId,
+                                name = item.name,
+                                brand = item.brand,
+                                quantity = item.quantity,
+                                unit = item.unit,
+                                toDefrost = item.toDefrost,
+                                calories = item.calories,
+                                protein = item.protein,
+                                carbs = item.carbs,
+                                fat = item.fat,
+                                imageUrl = item.imageUrl,
+                                category = item.category.ifBlank { FoodCategory.categorize(item.name).displayName }
+                            )
+                        }
+                        mealFoodItemDao.insertItems(copiedItems)
+                    }
+                }
+            }
         }
         newPlanId
     }

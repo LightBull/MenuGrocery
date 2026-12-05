@@ -84,11 +84,21 @@ class MealPlanViewModel(application: Application) : AndroidViewModel(application
     private val _gradualityComparisons = MutableStateFlow<List<GradualityItemComparison>>(emptyList())
     val gradualityComparisons: StateFlow<List<GradualityItemComparison>> = _gradualityComparisons.asStateFlow()
 
-    private val prefs = application.getSharedPreferences("meal_plan_prefs", android.content.Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences(MealPlanPrefs.PREFS_NAME, android.content.Context.MODE_PRIVATE)
     private val _currentLanguage = MutableStateFlow(
         com.example.data.model.AppLanguage.fromCode(prefs.getString("app_language", "it") ?: "it")
     )
     val currentLanguage: StateFlow<com.example.data.model.AppLanguage> = _currentLanguage.asStateFlow()
+
+    private val _showNutritionalData = MutableStateFlow(
+        MealPlanPrefs.isShowNutritionalDataEnabled(application)
+    )
+    val showNutritionalData: StateFlow<Boolean> = _showNutritionalData.asStateFlow()
+
+    fun setShowNutritionalData(show: Boolean) {
+        _showNutritionalData.value = show
+        MealPlanPrefs.setShowNutritionalDataEnabled(getApplication(), show)
+    }
 
     fun setLanguage(language: com.example.data.model.AppLanguage) {
         _currentLanguage.value = language
@@ -579,11 +589,41 @@ class MealPlanViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun duplicatePlan(planId: String) {
+    fun duplicatePlan(planId: String, customTitle: String? = null) {
         viewModelScope.launch {
-            val newId = repository.duplicatePlan(planId)
+            val newId = repository.duplicatePlan(planId, customTitle)
             if (newId.isNotBlank()) {
-                _userFeedbackMessage.value = "Piano duplicato con successo!"
+                _userFeedbackMessage.value = if (currentLanguage.value == com.example.data.model.AppLanguage.IT)
+                    "Piano copiato con successo!"
+                else
+                    "Meal plan copied successfully!"
+            }
+        }
+    }
+
+    fun duplicatePlanSnapshot(
+        title: String,
+        notes: String?,
+        daysMeals: Map<Int, List<MealWithItems>>,
+        gradualityConfigJson: String? = null,
+        onComplete: () -> Unit = {}
+    ) {
+        val snapshotMap = daysMeals.mapValues { (_, meals) ->
+            meals.map { meal -> meal.copy(items = meal.items.toList()) }
+        }
+        viewModelScope.launch {
+            val newId = repository.duplicatePlanFromSnapshot(
+                title = title,
+                notes = notes,
+                daysMeals = snapshotMap,
+                gradualityConfigJson = gradualityConfigJson
+            )
+            if (newId.isNotBlank()) {
+                _userFeedbackMessage.value = if (currentLanguage.value == com.example.data.model.AppLanguage.IT)
+                    "Copia del piano '${title.trim()}' creata!"
+                else
+                    "Copy '${title.trim()}' created!"
+                onComplete()
             }
         }
     }
@@ -607,26 +647,15 @@ class MealPlanViewModel(application: Application) : AndroidViewModel(application
     }
 
     // --- Condivisione & Unione Liste ---
-    fun exportShoppingListAsJson(): String {
-        val items = shoppingList.value
-        val jsonArray = JSONArray()
-        for (item in items) {
-            val obj = JSONObject().apply {
-                put("name", item.name)
-                put("quantity", item.quantity)
-                put("originalQuantity", item.originalQuantity)
-                put("pantryQuantity", item.pantryQuantity)
-                put("unit", item.unit.name)
-                put("isManualExtra", item.isManualExtra)
-            }
-            jsonArray.put(obj)
-        }
-        return jsonArray.toString(2)
+    fun exportShoppingListAsJson(excludePurchased: Boolean = true): String {
+        return formatShoppingListAsJson(shoppingList.value, excludePurchased = excludePurchased)
     }
 
-    fun exportShoppingListAsFormattedText(): String {
-        val items = shoppingList.value
-        if (items.isEmpty()) return "Lista della spesa vuota."
+    fun exportShoppingListAsFormattedText(excludePurchased: Boolean = true): String {
+        val allItems = shoppingList.value
+        if (allItems.isEmpty()) return "Lista della spesa vuota."
+        val items = if (excludePurchased) allItems.filter { !it.isPurchased } else allItems
+        if (items.isEmpty()) return "Tutti gli articoli della lista risultano già presi."
 
         val sb = StringBuilder("🛒 Lista della Spesa - MealPlan\n\n")
         val planItems = items.filter { !it.isManualExtra }
@@ -775,3 +804,40 @@ class MealPlanViewModel(application: Application) : AndroidViewModel(application
         _userFeedbackMessage.value = null
     }
 }
+
+object MealPlanPrefs {
+    const val PREFS_NAME = "meal_plan_prefs"
+    private const val KEY_SHOW_NUTRITIONAL_DATA = "show_nutritional_data"
+
+    fun isShowNutritionalDataEnabled(context: android.content.Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_SHOW_NUTRITIONAL_DATA, true)
+    }
+
+    fun setShowNutritionalDataEnabled(context: android.content.Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_SHOW_NUTRITIONAL_DATA, enabled).apply()
+    }
+}
+
+fun formatShoppingListAsJson(
+    items: List<ShoppingListItemEntity>,
+    excludePurchased: Boolean = true
+): String {
+    val targetItems = if (excludePurchased) items.filter { !it.isPurchased } else items
+    val jsonArray = JSONArray()
+    for (item in targetItems) {
+        val obj = JSONObject().apply {
+            put("name", item.name)
+            put("quantity", item.quantity)
+            put("originalQuantity", item.originalQuantity)
+            put("pantryQuantity", item.pantryQuantity)
+            put("unit", item.unit.name)
+            put("isManualExtra", item.isManualExtra)
+        }
+        jsonArray.put(obj)
+    }
+    return jsonArray.toString(2)
+}
+
+

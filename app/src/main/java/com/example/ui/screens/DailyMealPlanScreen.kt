@@ -89,6 +89,7 @@ fun DailyMealPlanScreen(
     val dailySummary by viewModel.dailySummary.collectAsState()
     val weeklyPlanMacros by viewModel.weeklyPlanMacros.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
+    val showNutritionalData by viewModel.showNutritionalData.collectAsState()
 
     val listState = rememberLazyListState()
     var totalDragX by remember { mutableFloatStateOf(0f) }
@@ -98,13 +99,14 @@ fun DailyMealPlanScreen(
     }
 
     // Auto-scroll al prossimo pasto da consumare se entro 2 ore (<= 120 minuti) dall'orario tipico
-    LaunchedEffect(mealsForDay) {
+    LaunchedEffect(mealsForDay, showNutritionalData) {
         if (mealsForDay.isNotEmpty()) {
             val now = LocalTime.now()
             var closestMealIndex = -1
             var minDiffMinutes = Long.MAX_VALUE
 
-            // Gli item fissi prima dei pasti nella LazyColumn sono 3 (Intestazione piano = 0, DaySelectorRow = 1, DailyNutritionalCard = 2)
+            // Intestazione piano (0) + StickyDaySelectorBar (1) + eventuale DailyNutritionalCard (2)
+            val fixedHeaderCount = if (showNutritionalData) 3 else 2
             mealsForDay.forEachIndexed { index, mealWithItems ->
                 try {
                     val mealTime = LocalTime.parse(mealWithItems.mealType.typicalTime)
@@ -118,8 +120,7 @@ fun DailyMealPlanScreen(
             }
 
             if (closestMealIndex != -1) {
-                // Indice del pasto nella LazyColumn (3 header items + closestMealIndex)
-                val targetIndex = 3 + closestMealIndex
+                val targetIndex = fixedHeaderCount + closestMealIndex
                 listState.animateScrollToItem(
                     index = targetIndex,
                     scrollOffset = if (stickyHeaderHeightPx > 0) -stickyHeaderHeightPx else 0
@@ -226,13 +227,15 @@ fun DailyMealPlanScreen(
                         }
                     }
 
-                    activePlan?.let { plan ->
-                        val weeklySummary = weeklyPlanMacros[plan.id] ?: NutritionalSummary()
-                        PlanWeeklyMacrosStrip(
-                            summary = weeklySummary,
-                            lang = currentLanguage,
-                            modifier = Modifier.testTag("weekly_macros_active_plan_card")
-                        )
+                    if (showNutritionalData) {
+                        activePlan?.let { plan ->
+                            val weeklySummary = weeklyPlanMacros[plan.id] ?: NutritionalSummary()
+                            PlanWeeklyMacrosStrip(
+                                summary = weeklySummary,
+                                lang = currentLanguage,
+                                modifier = Modifier.testTag("weekly_macros_active_plan_card")
+                            )
+                        }
                     }
                 }
             }
@@ -250,17 +253,20 @@ fun DailyMealPlanScreen(
         }
 
         // Scheda riepilogo macronutrienti stimati del giorno
-        item {
-            DailyNutritionalCard(
-                summary = dailySummary,
-                lang = currentLanguage
-            )
+        if (showNutritionalData) {
+            item(key = "daily_nutritional_card") {
+                DailyNutritionalCard(
+                    summary = dailySummary,
+                    lang = currentLanguage
+                )
+            }
         }
 
         // 5 Sezioni Pasti di SOLA LETTURA
         items(mealsForDay) { mealWithItems ->
             ReadOnlyMealSectionCard(
                 mealWithItems = mealWithItems,
+                showNutritionalData = showNutritionalData,
                 lang = currentLanguage,
                 onTestDefrostClick = { item ->
                     viewModel.testDefrostNotification(item.name, mealWithItems.mealType)
@@ -274,6 +280,7 @@ fun DailyMealPlanScreen(
 @Composable
 fun ReadOnlyMealSectionCard(
     mealWithItems: MealWithItems,
+    showNutritionalData: Boolean = true,
     lang: com.example.data.model.AppLanguage = com.example.data.model.AppLanguage.IT,
     onTestDefrostClick: (FoodItemModel) -> Unit
 ) {
@@ -345,6 +352,7 @@ fun ReadOnlyMealSectionCard(
                     mealWithItems.items.forEach { item ->
                         ReadOnlyFoodItemRow(
                             item = item,
+                            showNutritionalData = showNutritionalData,
                             lang = lang,
                             onTestDefrost = { onTestDefrostClick(item) }
                         )
@@ -358,6 +366,7 @@ fun ReadOnlyMealSectionCard(
 @Composable
 fun ReadOnlyFoodItemRow(
     item: FoodItemModel,
+    showNutritionalData: Boolean = true,
     lang: com.example.data.model.AppLanguage = com.example.data.model.AppLanguage.IT,
     onTestDefrost: () -> Unit
 ) {
@@ -401,11 +410,6 @@ fun ReadOnlyFoodItemRow(
                 }
 
                 // Badge nutrizionali calcolati e Categoria
-                val factor = if (item.unit == QuantityUnit.GRAMS) item.quantity / 100.0 else item.quantity
-                val itemCalories = (item.calories * factor).toInt()
-                val itemProt = String.format("%.1f", item.protein * factor)
-                val itemCarb = String.format("%.1f", item.carbs * factor)
-                val itemFat = String.format("%.1f", item.fat * factor)
                 val category = FoodCategory.fromCategoryString(item.category) ?: FoodCategory.categorize(item.name)
 
                 Row(
@@ -413,10 +417,17 @@ fun ReadOnlyFoodItemRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("$itemCalories kcal", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SagePrimary)
-                    Text("P: ${itemProt}g", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("C: ${itemCarb}g", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("G: ${itemFat}g", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (showNutritionalData) {
+                        val factor = if (item.unit == QuantityUnit.GRAMS) item.quantity / 100.0 else item.quantity
+                        val itemCalories = (item.calories * factor).toInt()
+                        val itemProt = String.format("%.1f", item.protein * factor)
+                        val itemCarb = String.format("%.1f", item.carbs * factor)
+                        val itemFat = String.format("%.1f", item.fat * factor)
+                        Text("$itemCalories kcal", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SagePrimary)
+                        Text("P: ${itemProt}g", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("C: ${itemCarb}g", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("G: ${itemFat}g", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("${category.iconEmoji} ${category.getLocalizedName(lang)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 

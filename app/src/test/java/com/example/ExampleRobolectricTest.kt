@@ -14,6 +14,20 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import com.example.data.model.MealWithItems
+import com.example.ui.screens.ReorderableMealFoodList
+import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -22,6 +36,9 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Before
     fun setUp() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
@@ -451,5 +468,367 @@ class ExampleRobolectricTest {
             )
         }
     }
+
+    @Test
+    fun `per-meal graduality updates only configured meal and leaves other meals untouched`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = MealPlanDatabase.getDatabase(context)
+        val repository = MealPlanRepository(db, context)
+
+        val planId = UUID.randomUUID().toString()
+        val breakfastMealId = UUID.randomUUID().toString()
+        val lunchMealId = UUID.randomUUID().toString()
+
+        val breadBreakfast = FoodItemModel(
+            id = UUID.randomUUID().toString(),
+            mealId = breakfastMealId,
+            name = "Pane",
+            brand = null,
+            quantity = 60.0,
+            unit = QuantityUnit.GRAMS,
+            toDefrost = false,
+            calories = 260.0,
+            protein = 8.0,
+            carbs = 50.0,
+            fat = 2.0
+        )
+        val breadLunch = FoodItemModel(
+            id = UUID.randomUUID().toString(),
+            mealId = lunchMealId,
+            name = "Pane",
+            brand = null,
+            quantity = 100.0,
+            unit = QuantityUnit.GRAMS,
+            toDefrost = false,
+            calories = 260.0,
+            protein = 8.0,
+            carbs = 50.0,
+            fat = 2.0
+        )
+
+        val day1Meals = listOf(
+            com.example.data.model.MealWithItems(
+                mealType = MealType.BREAKFAST,
+                dayOfWeek = 1,
+                mealId = breakfastMealId,
+                items = listOf(breadBreakfast)
+            ),
+            com.example.data.model.MealWithItems(
+                mealType = MealType.LUNCH,
+                dayOfWeek = 1,
+                mealId = lunchMealId,
+                items = listOf(breadLunch)
+            )
+        )
+
+        val now = System.currentTimeMillis()
+        val retroStart = now - (14 * 86_400_000L)
+        val lunchGraduality = com.example.data.model.GradualityGroupConfig(
+            groupKey = "${MealType.LUNCH.name}|pane|${QuantityUnit.GRAMS.name}",
+            foodName = "Pane",
+            unit = QuantityUnit.GRAMS,
+            category = "GRAINS_PASTA",
+            targetMealTypes = listOf(MealType.LUNCH),
+            targetDays = listOf(1),
+            isEnabled = true,
+            minQuantity = 100.0,
+            maxQuantity = 140.0,
+            incrementStep = 10.0,
+            cadenceDays = 14,
+            startDateMillis = retroStart
+        )
+        val config = com.example.data.model.GradualityPlanConfig(
+            items = listOf(lunchGraduality),
+            globalStartDateMillis = retroStart,
+            globalCadenceDays = 14
+        )
+
+        repository.saveFullPlan(
+            planId = planId,
+            title = "Piano Per Pasto",
+            notes = null,
+            setAsActive = true,
+            daysMeals = mapOf(1 to day1Meals),
+            gradualityConfigJson = config.toJsonString()
+        )
+
+        val applied = repository.applyGradualityStep(planId, lunchGraduality.groupKey)
+        assertTrue(applied)
+
+        val updatedMeals = repository.getMealsWithItemsForDay(planId, 1)
+        val updatedBreakfastBread = updatedMeals.first { it.mealType == MealType.BREAKFAST }.items.first { it.name == "Pane" }
+        val updatedLunchBread = updatedMeals.first { it.mealType == MealType.LUNCH }.items.first { it.name == "Pane" }
+
+        assertEquals(60.0, updatedBreakfastBread.quantity, 0.001)
+        assertEquals(110.0, updatedLunchBread.quantity, 0.001)
+    }
+
+    @Test
+    fun `duplicatePlan with custom title and duplicatePlanFromSnapshot clone entire plan safely`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = MealPlanDatabase.getDatabase(context)
+        val repository = MealPlanRepository(db, context)
+
+        val sourcePlanId = UUID.randomUUID().toString()
+        val mealId = UUID.randomUUID().toString()
+        val food = FoodItemModel(
+            id = UUID.randomUUID().toString(),
+            mealId = mealId,
+            name = "Avena",
+            brand = null,
+            quantity = 70.0,
+            unit = QuantityUnit.GRAMS,
+            toDefrost = false,
+            calories = 380.0,
+            protein = 13.0,
+            carbs = 66.0,
+            fat = 7.0
+        )
+        val daysMeals = mapOf(
+            1 to listOf(
+                com.example.data.model.MealWithItems(
+                    mealType = MealType.BREAKFAST,
+                    dayOfWeek = 1,
+                    mealId = mealId,
+                    items = listOf(food)
+                )
+            )
+        )
+
+        repository.saveFullPlan(
+            planId = sourcePlanId,
+            title = "Piano Base",
+            notes = "Note originali",
+            setAsActive = true,
+            daysMeals = daysMeals,
+            gradualityConfigJson = null
+        )
+
+        val copiedId = repository.duplicatePlan(sourcePlanId, "Piano Estivo")
+        assertTrue(copiedId.isNotBlank())
+        val copiedPlan = repository.getPlanById(copiedId)
+        assertNotNull(copiedPlan)
+        assertEquals("Piano Estivo", copiedPlan?.title)
+        assertFalse(copiedPlan?.isActive ?: true)
+        assertEquals("Note originali", copiedPlan?.notes)
+        val copiedMeals = repository.getMealsWithItemsForDay(copiedId, 1)
+        assertEquals(70.0, copiedMeals.first { it.mealType == MealType.BREAKFAST }.items.first().quantity, 0.001)
+
+        val snapshotCopyId = repository.duplicatePlanFromSnapshot(
+            title = "Piano Snapshot",
+            notes = "Modifica al volo",
+            daysMeals = daysMeals,
+            gradualityConfigJson = null
+        )
+        assertTrue(snapshotCopyId.isNotBlank())
+        val snapshotPlan = repository.getPlanById(snapshotCopyId)
+        assertEquals("Piano Snapshot", snapshotPlan?.title)
+        assertFalse(snapshotPlan?.isActive ?: true)
+        val snapshotMeals = repository.getMealsWithItemsForDay(snapshotCopyId, 1)
+        assertEquals("Avena", snapshotMeals.first { it.mealType == MealType.BREAKFAST }.items.first().name)
+    }
+
+    @Test
+    fun `showNutritionalData preference defaults true and persists toggle state`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(com.example.ui.viewmodel.MealPlanPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        assertTrue(
+            "Di default i dati nutrizionali devono essere visibili",
+            com.example.ui.viewmodel.MealPlanPrefs.isShowNutritionalDataEnabled(context)
+        )
+
+        com.example.ui.viewmodel.MealPlanPrefs.setShowNutritionalDataEnabled(context, false)
+        assertFalse(com.example.ui.viewmodel.MealPlanPrefs.isShowNutritionalDataEnabled(context))
+
+        com.example.ui.viewmodel.MealPlanPrefs.setShowNutritionalDataEnabled(context, true)
+        assertTrue(com.example.ui.viewmodel.MealPlanPrefs.isShowNutritionalDataEnabled(context))
+    }
+
+    @Test
+    fun `plan editor swipe delete targets exact row after day switch and reorder`() {
+        val day1FoodA = FoodItemModel(id = "d1-a", mealId = "m1", name = "Pollo", quantity = 150.0, unit = QuantityUnit.GRAMS)
+        val day1FoodB = FoodItemModel(id = "d1-b", mealId = "m1", name = "Riso", quantity = 80.0, unit = QuantityUnit.GRAMS)
+        val day2FoodX = FoodItemModel(id = "d2-x", mealId = "m2", name = "Salmone", quantity = 140.0, unit = QuantityUnit.GRAMS)
+        val day2FoodY = FoodItemModel(id = "d2-y", mealId = "m2", name = "Patate", quantity = 200.0, unit = QuantityUnit.GRAMS)
+
+        var activeDay by mutableIntStateOf(1)
+        val daysMeals = mutableStateMapOf(
+            1 to listOf(MealWithItems(MealType.LUNCH, 1, "m1", listOf(day1FoodA, day1FoodB))),
+            2 to listOf(MealWithItems(MealType.LUNCH, 2, "m2", listOf(day2FoodX, day2FoodY)))
+        )
+        var lastDeleted: Triple<Int, MealType, FoodItemModel>? = null
+
+        composeTestRule.setContent {
+            val currentMeals = daysMeals[activeDay] ?: emptyList()
+            LazyColumn {
+                items(
+                    items = currentMeals,
+                    key = { meal -> "${activeDay}_${meal.mealType.name}" }
+                ) { meal ->
+                    ReorderableMealFoodList(
+                        items = meal.items,
+                        onReorder = { fromIdx, toIdx ->
+                            val daySnapshot = daysMeals[activeDay] ?: emptyList()
+                            val targetMeal = daySnapshot.first { it.mealType == meal.mealType }
+                            val list = targetMeal.items.toMutableList()
+                            val moved = list.removeAt(fromIdx)
+                            list.add(toIdx, moved)
+                            daysMeals[activeDay] = daySnapshot.map {
+                                if (it.mealType == meal.mealType) it.copy(items = list) else it
+                            }
+                        },
+                        onEdit = {},
+                        onCopy = {},
+                        onDelete = { foodItem ->
+                            lastDeleted = Triple(activeDay, meal.mealType, foodItem)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 1. Cambia al giorno 2 (Martedì) dopo che il giorno 1 è stato composto
+        composeTestRule.runOnUiThread { activeDay = 2 }
+        composeTestRule.waitForIdle()
+
+        // 2. Riordina Salmone e Patate nel giorno 2 (sposta Patate in prima posizione)
+        composeTestRule.onNodeWithTag("btn_move_up_d2-y").performClick()
+        composeTestRule.waitForIdle()
+
+        // 3. Swipe a sinistra su Patate (d2-y, ora prima riga del giorno 2) -> deve segnalare (2, LUNCH, d2-y)
+        composeTestRule.onNodeWithTag("food_item_d2-y").performTouchInput { swipeLeft() }
+        composeTestRule.waitForIdle()
+
+        assertNotNull("Lo swipe deve attivare la richiesta di eliminazione", lastDeleted)
+        assertEquals(2, lastDeleted!!.first)
+        assertEquals(MealType.LUNCH, lastDeleted!!.second)
+        assertEquals("d2-y", lastDeleted!!.third.id)
+        assertEquals("Patate", lastDeleted!!.third.name)
+    }
+
+    @Test
+    fun `share shopping list excludes purchased items by default in text and json and allows toggling`() {
+        val items = listOf(
+            com.example.data.local.ShoppingListItemEntity(
+                id = "s1",
+                planId = "plan-1",
+                name = "Petto di Pollo",
+                quantity = 400.0,
+                originalQuantity = 400.0,
+                unit = QuantityUnit.GRAMS,
+                isPurchased = true,
+                category = "Carne e Pollo"
+            ),
+            com.example.data.local.ShoppingListItemEntity(
+                id = "s2",
+                planId = "plan-1",
+                name = "Riso Basmati",
+                quantity = 300.0,
+                originalQuantity = 300.0,
+                unit = QuantityUnit.GRAMS,
+                isPurchased = false,
+                category = "Pasta e Riso"
+            ),
+            com.example.data.local.ShoppingListItemEntity(
+                id = "s3",
+                planId = "plan-1",
+                name = "Carta da forno",
+                quantity = 1.0,
+                originalQuantity = 1.0,
+                unit = QuantityUnit.PIECES,
+                isPurchased = true,
+                isImportedSeparate = true
+            )
+        )
+
+        // Verifica helper Testo e JSON con excludePurchased = true
+        val excludedText = com.example.ui.screens.formatShoppingListForSharing(
+            items = items,
+            lang = com.example.data.model.AppLanguage.IT,
+            excludePurchased = true
+        )
+        assertFalse(excludedText.contains("Petto di Pollo"))
+        assertFalse(excludedText.contains("Carta da forno"))
+        assertTrue(excludedText.contains("Riso Basmati"))
+
+        val excludedJson = com.example.ui.viewmodel.formatShoppingListAsJson(items, excludePurchased = true)
+        assertFalse(excludedJson.contains("Petto di Pollo"))
+        assertFalse(excludedJson.contains("Carta da forno"))
+        assertTrue(excludedJson.contains("Riso Basmati"))
+
+        // Verifica messaggio quando tutti gli articoli risultano già presi
+        val allPurchasedText = com.example.ui.screens.formatShoppingListForSharing(
+            items = items.map { it.copy(isPurchased = true) },
+            lang = com.example.data.model.AppLanguage.IT,
+            excludePurchased = true
+        )
+        assertTrue(allPurchasedText.contains("già presi"))
+
+        // Verifica UI del ShareShoppingListDialog: switch attivo di default, disattivabile per includere i presi
+        var sharedPayload: String? = null
+        composeTestRule.setContent {
+            com.example.ui.screens.ShareShoppingListDialog(
+                items = items,
+                lang = com.example.data.model.AppLanguage.IT,
+                buildJsonText = { exclude -> com.example.ui.viewmodel.formatShoppingListAsJson(items, exclude) },
+                onShareSystem = { sharedPayload = it },
+                onCopy = { sharedPayload = it },
+                onDismiss = {}
+            )
+        }
+
+        // Con switch ON (default) + formato JSON -> condivide solo Riso Basmati
+        composeTestRule.onNodeWithTag("chip_share_json").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_copy_share_list").performClick()
+        composeTestRule.waitForIdle()
+
+        assertNotNull(sharedPayload)
+        assertTrue(sharedPayload!!.contains("Riso Basmati"))
+        assertFalse(sharedPayload!!.contains("Petto di Pollo"))
+
+        // Spegne lo switch -> include anche gli articoli già presi in JSON
+        sharedPayload = null
+        composeTestRule.onNodeWithTag("switch_share_exclude_purchased").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_confirm_share_list").performClick()
+        composeTestRule.waitForIdle()
+
+        assertNotNull(sharedPayload)
+        assertTrue(sharedPayload!!.contains("Riso Basmati"))
+        assertTrue(sharedPayload!!.contains("Petto di Pollo"))
+        assertTrue(sharedPayload!!.contains("Carta da forno"))
+    }
+
+    @Test
+    fun `release notes match current BuildConfig versionCode with unique entries and valid AppUpdateHelper version`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val releases = com.example.data.model.AppReleaseNotesProvider.RELEASES
+
+        assertTrue("RELEASES deve contenere almeno una versione", releases.isNotEmpty())
+        assertEquals(
+            "Ogni versione in AppReleaseNotesProvider deve avere un versionCode univoco",
+            releases.size,
+            releases.map { it.versionCode }.distinct().size
+        )
+        assertTrue(
+            "AppReleaseNotesProvider deve includere le note per BuildConfig.VERSION_CODE (${BuildConfig.VERSION_CODE})",
+            releases.any { it.versionCode == BuildConfig.VERSION_CODE }
+        )
+
+        val currentRelease = com.example.data.model.AppReleaseNotesProvider.getReleaseInfo(BuildConfig.VERSION_CODE)
+        assertEquals(BuildConfig.VERSION_CODE, currentRelease.versionCode)
+        assertEquals(BuildConfig.VERSION_NAME, currentRelease.versionName)
+        assertTrue("Le novità IT della versione corrente non devono essere vuote", currentRelease.highlightsIt.isNotEmpty())
+        assertTrue("Le novità EN della versione corrente non devono essere vuote", currentRelease.highlightsEn.isNotEmpty())
+
+        assertTrue(com.example.util.AppUpdateHelper.getCurrentVersionCode(context) >= BuildConfig.VERSION_CODE)
+        assertTrue(com.example.util.AppUpdateHelper.getCurrentVersionName(context).isNotBlank())
+    }
 }
+
+
+
 

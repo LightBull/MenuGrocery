@@ -79,6 +79,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,6 +87,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -220,16 +222,30 @@ fun PlanEditorScreen(
         mutableStateOf(GradualityPlanConfig.fromJsonString(initialGradualityConfigJson))
     }
     var showGradualityScreen by remember { mutableStateOf(false) }
+    var showCopyPlanDialog by remember { mutableStateOf(false) }
 
     val searchResults by viewModel.searchResults.collectAsState()
     val isSearching by viewModel.isSearching.collectAsState()
+    val showNutritionalData by viewModel.showNutritionalData.collectAsState()
 
     // Carica i pasti esistenti se stiamo modificando un piano, altrimenti crea la struttura vuota
     LaunchedEffect(resolvedPlanId) {
         if (planId != null) {
             val loadedMap = viewModel.loadPlanWithAllDaysMeals(planId)
+            val seenItemIds = mutableSetOf<String>()
             loadedMap.forEach { (day, meals) ->
-                daysMealsMap[day] = meals
+                daysMealsMap[day] = meals.map { meal ->
+                    meal.copy(
+                        items = meal.items.map { item ->
+                            val resolvedId = if (item.id.isNotBlank() && seenItemIds.add(item.id)) {
+                                item.id
+                            } else {
+                                UUID.randomUUID().toString().also { seenItemIds.add(it) }
+                            }
+                            if (resolvedId == item.id) item else item.copy(id = resolvedId)
+                        }
+                    )
+                }
             }
             val existing = viewModel.getPlanById(planId)
             if (!existing?.gradualityConfigJson.isNullOrBlank()) {
@@ -486,6 +502,19 @@ fun PlanEditorScreen(
                 }
             },
             actions = {
+                IconButton(
+                    onClick = { showCopyPlanDialog = true },
+                    enabled = planTitle.isNotBlank() && isLoaded,
+                    modifier = Modifier.testTag("btn_editor_copy_plan")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = com.example.ui.i18n.AppStrings.btnCopyPlan(currentLanguage),
+                        tint = if (planTitle.isNotBlank() && isLoaded) SagePrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
                 Button(
                     onClick = {
                         if (planTitle.isNotBlank() && isLoaded) {
@@ -686,7 +715,10 @@ fun PlanEditorScreen(
             // 5 Pasti per il giorno selezionato
             val currentDayMeals = daysMealsMap[selectedDay] ?: emptyList()
 
-            items(currentDayMeals) { mealWithItems ->
+            items(
+                items = currentDayMeals,
+                key = { mealWithItems -> "${selectedDay}_${mealWithItems.mealType.name}" }
+            ) { mealWithItems ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -792,16 +824,22 @@ fun PlanEditorScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             ReorderableMealFoodList(
                                 items = mealWithItems.items,
+                                showNutritionalData = showNutritionalData,
                                 lang = currentLanguage,
                                 onReorder = { fromIdx, toIdx ->
-                                    val mutableList = mealWithItems.items.toMutableList()
-                                    val movedItem = mutableList.removeAt(fromIdx)
-                                    mutableList.add(toIdx, movedItem)
-                                    val updatedMeals = currentDayMeals.map {
-                                        if (it.mealType == mealWithItems.mealType) it.copy(items = mutableList) else it
+                                    val activeDay = selectedDay
+                                    val dayMealsSnapshot = daysMealsMap[activeDay] ?: emptyList()
+                                    val targetMeal = dayMealsSnapshot.firstOrNull { it.mealType == mealWithItems.mealType }
+                                    if (targetMeal != null && fromIdx in targetMeal.items.indices && toIdx in targetMeal.items.indices) {
+                                        val mutableList = targetMeal.items.toMutableList()
+                                        val movedItem = mutableList.removeAt(fromIdx)
+                                        mutableList.add(toIdx, movedItem)
+                                        val updatedMeals = dayMealsSnapshot.map {
+                                            if (it.mealType == mealWithItems.mealType) it.copy(items = mutableList) else it
+                                        }
+                                        daysMealsMap[activeDay] = updatedMeals
+                                        isDirty = true
                                     }
-                                    daysMealsMap[selectedDay] = updatedMeals
-                                    isDirty = true
                                 },
                                 onEdit = { foodItem ->
                                     editingFoodTarget = Triple(selectedDay, mealWithItems.mealType, foodItem)
@@ -955,6 +993,7 @@ fun PlanEditorScreen(
 
         // Dialog di conferma eliminazione alimento invocata dallo swipe a sinistra
         deletingFoodTarget?.let { (day, mealType, foodItem) ->
+            val targetDayName = DayOfWeekInfo.ALL_DAYS.firstOrNull { it.dayIndex == day }?.getLocalizedFullName(currentLanguage) ?: "Giorno $day"
             AlertDialog(
                 onDismissRequest = { deletingFoodTarget = null },
                 title = {
@@ -966,9 +1005,9 @@ fun PlanEditorScreen(
                 text = {
                     Text(
                         text = if (currentLanguage == com.example.data.model.AppLanguage.IT)
-                            "Vuoi davvero eliminare l'alimento \"${com.example.ui.i18n.AppStrings.translateFoodName(foodItem.name, currentLanguage)}\" da ${mealType.getLocalizedName(currentLanguage)}?"
+                            "Vuoi davvero eliminare l'alimento \"${com.example.ui.i18n.AppStrings.translateFoodName(foodItem.name, currentLanguage)}\" da ${mealType.getLocalizedName(currentLanguage)} ($targetDayName)?"
                         else
-                            "Are you sure you want to delete \"${foodItem.name}\" from ${mealType.getLocalizedName(currentLanguage)}?"
+                            "Are you sure you want to delete \"${foodItem.name}\" from ${mealType.getLocalizedName(currentLanguage)} ($targetDayName)?"
                     )
                 },
                 confirmButton = {
@@ -986,15 +1025,36 @@ fun PlanEditorScreen(
                             isDirty = true
                             deletingFoodTarget = null
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = TerracottaAccent)
+                        colors = ButtonDefaults.buttonColors(containerColor = TerracottaAccent),
+                        modifier = Modifier.testTag("btn_confirm_delete_food")
                     ) {
                         Text(com.example.ui.i18n.AppStrings.deleteFood(currentLanguage), color = Color.White)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { deletingFoodTarget = null }) {
+                    TextButton(
+                        onClick = { deletingFoodTarget = null },
+                        modifier = Modifier.testTag("btn_cancel_delete_food")
+                    ) {
                         Text(com.example.ui.i18n.AppStrings.cancel(currentLanguage), color = Color.White)
                     }
+                }
+            )
+        }
+
+        if (showCopyPlanDialog) {
+            com.example.ui.components.CopyMealPlanDialog(
+                sourceTitle = planTitle,
+                lang = currentLanguage,
+                onDismiss = { showCopyPlanDialog = false },
+                onConfirmCopy = { newTitle ->
+                    showCopyPlanDialog = false
+                    viewModel.duplicatePlanSnapshot(
+                        title = newTitle,
+                        notes = planNotes,
+                        daysMeals = daysMealsMap.toMap(),
+                        gradualityConfigJson = if (gradualityConfig.hasActiveGraduality()) gradualityConfig.toJsonString() else null
+                    )
                 }
             )
         }
@@ -1009,6 +1069,7 @@ fun PlanEditorScreen(
 @Composable
 fun ReorderableMealFoodList(
     items: List<FoodItemModel>,
+    showNutritionalData: Boolean = true,
     lang: com.example.data.model.AppLanguage = com.example.data.model.AppLanguage.IT,
     onReorder: (fromIndex: Int, toIndex: Int) -> Unit,
     onEdit: (FoodItemModel) -> Unit,
@@ -1021,18 +1082,21 @@ fun ReorderableMealFoodList(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         items.forEachIndexed { index, foodItem ->
-            InlineFoodItemRow(
-                item = foodItem,
-                lang = lang,
-                canMoveUp = index > 0,
-                canMoveDown = index < items.lastIndex,
-                onMoveUp = { onReorder(index, index - 1) },
-                onMoveDown = { onReorder(index, index + 1) },
-                onEdit = { onEdit(foodItem) },
-                onCopy = { onCopy(foodItem) },
-                onDelete = { onDelete(foodItem) },
-                modifier = Modifier.fillMaxWidth()
-            )
+            key(foodItem.id) {
+                InlineFoodItemRow(
+                    item = foodItem,
+                    showNutritionalData = showNutritionalData,
+                    lang = lang,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < items.lastIndex,
+                    onMoveUp = { onReorder(index, index - 1) },
+                    onMoveDown = { onReorder(index, index + 1) },
+                    onEdit = { onEdit(foodItem) },
+                    onCopy = { onCopy(foodItem) },
+                    onDelete = { onDelete(foodItem) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -1040,6 +1104,7 @@ fun ReorderableMealFoodList(
 @Composable
 fun InlineFoodItemRow(
     item: FoodItemModel,
+    showNutritionalData: Boolean = true,
     lang: com.example.data.model.AppLanguage = com.example.data.model.AppLanguage.IT,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
@@ -1050,18 +1115,20 @@ fun InlineFoodItemRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentOnCopy by rememberUpdatedState(onCopy)
+    val currentOnDelete by rememberUpdatedState(onDelete)
     val dismissState = rememberSwipeToDismissBoxState(
         positionalThreshold = { totalDistance -> totalDistance * 0.5f },
         confirmValueChange = { dismissValue ->
             when (dismissValue) {
                 SwipeToDismissBoxValue.StartToEnd -> {
                     // Swipe verso destra dalla metà in poi -> Copia alimento
-                    onCopy()
+                    currentOnCopy()
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
                     // Swipe verso sinistra dalla metà in poi -> Chiede conferma eliminazione
-                    onDelete()
+                    currentOnDelete()
                     false
                 }
                 SwipeToDismissBoxValue.Settled -> false
@@ -1193,8 +1260,10 @@ fun InlineFoodItemRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val factor = if (item.unit == QuantityUnit.GRAMS) item.quantity / 100.0 else item.quantity
-                        Text("${(item.calories * factor).toInt()} kcal", fontSize = 11.sp, color = SagePrimary, fontWeight = FontWeight.Bold)
+                        if (showNutritionalData) {
+                            val factor = if (item.unit == QuantityUnit.GRAMS) item.quantity / 100.0 else item.quantity
+                            Text("${(item.calories * factor).toInt()} kcal", fontSize = 11.sp, color = SagePrimary, fontWeight = FontWeight.Bold)
+                        }
 
                         val category = FoodCategory.fromCategoryString(item.category) ?: FoodCategory.categorize(item.name)
                         Text(

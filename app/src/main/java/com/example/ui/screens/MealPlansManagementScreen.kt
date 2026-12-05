@@ -33,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -45,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.MealPlanEntity
 import com.example.data.model.NutritionalSummary
+import com.example.ui.components.CopyMealPlanDialog
 import com.example.ui.components.PlanWeeklyMacrosStrip
 import com.example.ui.theme.SagePrimary
 import com.example.ui.theme.SagePrimaryContainer
@@ -76,6 +79,7 @@ fun MealPlansManagementScreen(
     val activePlan by viewModel.activePlan.collectAsState()
     val weeklyPlanMacros by viewModel.weeklyPlanMacros.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
+    val showNutritionalData by viewModel.showNutritionalData.collectAsState()
 
     // Stato per apertura dell'Editor a schermo intero
     var editingPlan by remember { mutableStateOf<MealPlanEntity?>(null) }
@@ -129,6 +133,7 @@ fun MealPlansManagementScreen(
                     plan = plan,
                     isActive = isActive,
                     weeklySummary = weeklySummary,
+                    showNutritionalData = showNutritionalData,
                     lang = currentLanguage,
                     onEdit = { editingPlan = plan },
                     onActivate = {
@@ -159,44 +164,17 @@ fun MealPlansManagementScreen(
             )
         }
 
-        // Popup di conferma Duplicazione Piano (Swipe verso destra)
+        // Popup di conferma Duplicazione Piano con nome modificabile
         if (planToDuplicate != null) {
             val target = planToDuplicate!!
-            AlertDialog(
-                onDismissRequest = { planToDuplicate = null },
-                title = {
-                    Text(
-                        if (currentLanguage == com.example.data.model.AppLanguage.IT) "Copia Piano Alimentare" else "Duplicate Meal Plan",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
-                    Text(
-                        if (currentLanguage == com.example.data.model.AppLanguage.IT)
-                            "Vuoi creare una copia del piano '${target.title}'? Tutti i pasti e gli alimenti verranno duplicati nel nuovo piano."
-                        else
-                            "Do you want to create a copy of '${target.title}'? All meals and items will be copied to the new plan."
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            val id = target.id
-                            planToDuplicate = null
-                            viewModel.duplicatePlan(id)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = SagePrimary)
-                    ) {
-                        Text(
-                            if (currentLanguage == com.example.data.model.AppLanguage.IT) "Copia" else "Duplicate",
-                            color = Color.White
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { planToDuplicate = null }) {
-                        Text(com.example.ui.i18n.AppStrings.cancel(currentLanguage))
-                    }
+            CopyMealPlanDialog(
+                sourceTitle = target.title,
+                lang = currentLanguage,
+                onDismiss = { planToDuplicate = null },
+                onConfirmCopy = { customTitle ->
+                    val id = target.id
+                    planToDuplicate = null
+                    viewModel.duplicatePlan(id, customTitle)
                 }
             )
         }
@@ -301,24 +279,27 @@ fun SwipeableMealPlanCard(
     plan: MealPlanEntity,
     isActive: Boolean,
     weeklySummary: NutritionalSummary,
+    showNutritionalData: Boolean = true,
     lang: com.example.data.model.AppLanguage,
     onEdit: () -> Unit,
     onActivate: () -> Unit,
     onRequestDuplicate: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
+    val currentOnRequestDuplicate by rememberUpdatedState(onRequestDuplicate)
+    val currentOnRequestDelete by rememberUpdatedState(onRequestDelete)
     val dismissState = rememberSwipeToDismissBoxState(
         positionalThreshold = { totalDistance -> totalDistance * 0.5f },
         confirmValueChange = { dismissValue ->
             when (dismissValue) {
                 SwipeToDismissBoxValue.StartToEnd -> {
                     // Swipe verso destra dalla metà in poi -> Copia piano con conferma
-                    onRequestDuplicate()
+                    currentOnRequestDuplicate()
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
                     // Swipe verso sinistra dalla metà in poi -> Elimina piano con conferma e stato
-                    onRequestDelete()
+                    currentOnRequestDelete()
                     false
                 }
                 SwipeToDismissBoxValue.Settled -> false
@@ -468,6 +449,20 @@ fun SwipeableMealPlanCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+
+                    IconButton(
+                        onClick = onRequestDuplicate,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("btn_copy_plan_${plan.id.take(4)}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = com.example.ui.i18n.AppStrings.btnCopyPlan(lang),
+                            tint = SagePrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
                 val notes = com.example.ui.i18n.AppStrings.translatePlanNotes(plan.notes, lang)
@@ -480,12 +475,14 @@ fun SwipeableMealPlanCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                PlanWeeklyMacrosStrip(
-                    summary = weeklySummary,
-                    lang = lang,
-                    modifier = Modifier.testTag("weekly_macros_plan_${plan.id.take(4)}")
-                )
+                if (showNutritionalData) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    PlanWeeklyMacrosStrip(
+                        summary = weeklySummary,
+                        lang = lang,
+                        modifier = Modifier.testTag("weekly_macros_plan_${plan.id.take(4)}")
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 

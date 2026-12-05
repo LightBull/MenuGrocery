@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import com.example.BuildConfig
 import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
@@ -14,7 +15,7 @@ import com.google.android.play.core.install.model.UpdateAvailability
 object AppUpdateHelper {
 
     private const val TAG = "AppUpdateHelper"
-    private const val PLAY_STORE_PACKAGE_NAME = "com.aistudio.mealplan.rkfpw"
+    private const val PLAY_STORE_PACKAGE_NAME = BuildConfig.APPLICATION_ID
     private const val PREFS_NAME = "meal_plan_prefs"
     private const val KEY_LAST_SEEN_WHATS_NEW = "last_seen_whats_new_version_code"
 
@@ -63,12 +64,10 @@ object AppUpdateHelper {
             }.addOnFailureListener { exception ->
                 Log.w(TAG, "Google Play In-App Update check failed: ${exception.message}")
                 onError(exception)
-                onNoUpdateAvailable()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing AppUpdateManager", e)
             onError(e)
-            onNoUpdateAvailable()
         }
     }
 
@@ -94,19 +93,19 @@ object AppUpdateHelper {
     }
 
     /**
-     * Recupera il nome della versione attualmente installata (es. "11.0").
+     * Recupera il nome della versione attualmente installata (es. "17.0").
      */
     fun getCurrentVersionName(context: Context): String {
         return try {
             val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            packageInfo.versionName ?: "11.0"
+            packageInfo.versionName ?: BuildConfig.VERSION_NAME
         } catch (e: Exception) {
-            "11.0"
+            BuildConfig.VERSION_NAME
         }
     }
 
     /**
-     * Recupera il codice di versione attualmente installato (es. 11).
+     * Recupera il codice di versione attualmente installato (es. 17).
      */
     fun getCurrentVersionCode(context: Context): Int {
         return try {
@@ -118,7 +117,7 @@ object AppUpdateHelper {
                 packageInfo.versionCode
             }
         } catch (e: Exception) {
-            11
+            BuildConfig.VERSION_CODE
         }
     }
 }

@@ -417,6 +417,21 @@ object AppStrings {
         AppLanguage.EN -> "Copy"
     }
 
+    fun excludePurchasedShareLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Escludi articoli già presi"
+        AppLanguage.EN -> "Exclude purchased items"
+    }
+
+    fun shareAllItemsPurchasedMessage(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Tutti gli articoli della lista risultano già presi."
+        AppLanguage.EN -> "All items in the list are already marked as purchased."
+    }
+
+    fun shareItemsIncludedSummary(includedCount: Int, excludedCount: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> if (excludedCount > 0) "$includedCount inclusi • $excludedCount esclusi" else "$includedCount articoli nella lista"
+        AppLanguage.EN -> if (excludedCount > 0) "$includedCount included • $excludedCount excluded" else "$includedCount items in list"
+    }
+
     fun dialogImportTitle(lang: AppLanguage): String = when (lang) {
         AppLanguage.IT -> "Importa Lista della Spesa"
         AppLanguage.EN -> "Import Shopping List"
@@ -909,5 +924,46 @@ object AppStrings {
         AppLanguage.IT -> "Le password non coincidono"
         AppLanguage.EN -> "Passwords do not match"
     }
+
+    fun copyPlanDialogTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Copia Piano Alimentare"
+        AppLanguage.EN -> "Copy Meal Plan"
+    }
+
+    fun copyPlanDialogMessage(title: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Verranno copiati tutti i 7 giorni, i pasti, gli alimenti e la configurazione gradualità di '$title'."
+        AppLanguage.EN -> "All 7 days, meals, foods, and graduality configuration from '$title' will be copied."
+    }
+
+    fun copyPlanNameLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Nome del nuovo piano"
+        AppLanguage.EN -> "New plan name"
+    }
+
+    fun btnCopyPlan(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Copia Piano"
+        AppLanguage.EN -> "Copy Plan"
+    }
+
+    fun nutritionDisplaySectionTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Dati Nutrizionali"
+        AppLanguage.EN -> "Nutritional Data"
+    }
+
+    fun nutritionDisplaySectionSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Controlla calorie e macronutrienti nelle viste dei pasti"
+        AppLanguage.EN -> "Control calories and macronutrients across meal views"
+    }
+
+    fun nutritionDisplayToggleTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Mostra dati nutrizionali"
+        AppLanguage.EN -> "Show nutritional data"
+    }
+
+    fun nutritionDisplayToggleSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.IT -> "Mostra o nasconde calorie e macro in Lista Pasti e Piano Alimentare"
+        AppLanguage.EN -> "Show or hide calories and macros in Meal List and Meal Plans"
+    }
 }
+
 

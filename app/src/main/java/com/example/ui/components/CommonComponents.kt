@@ -1152,3 +1152,81 @@ fun QuantityUnitToggleSwitch(
         }
     }
 }
+
+@Composable
+fun CopyMealPlanDialog(
+    sourceTitle: String,
+    lang: AppLanguage = AppLanguage.IT,
+    onDismiss: () -> Unit,
+    onConfirmCopy: (String) -> Unit
+) {
+    val defaultSuffix = if (lang == AppLanguage.IT) "(Copia)" else "(Copy)"
+    var targetTitle by remember(sourceTitle) { mutableStateOf("$sourceTitle $defaultSuffix") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = null,
+                    tint = SagePrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = com.example.ui.i18n.AppStrings.copyPlanDialogTitle(lang),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = com.example.ui.i18n.AppStrings.copyPlanDialogMessage(sourceTitle, lang),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = targetTitle,
+                    onValueChange = { targetTitle = it },
+                    label = { Text(com.example.ui.i18n.AppStrings.copyPlanNameLabel(lang)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_copy_plan_name")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val trimmed = targetTitle.trim()
+                    if (trimmed.isNotBlank()) {
+                        onConfirmCopy(trimmed)
+                    }
+                },
+                enabled = targetTitle.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = SagePrimary),
+                modifier = Modifier.testTag("btn_confirm_copy_plan")
+            ) {
+                Text(
+                    text = if (lang == AppLanguage.IT) "Copia" else "Copy",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("btn_cancel_copy_plan")
+            ) {
+                Text(com.example.ui.i18n.AppStrings.cancel(lang))
+            }
+        }
+    )
+}
+

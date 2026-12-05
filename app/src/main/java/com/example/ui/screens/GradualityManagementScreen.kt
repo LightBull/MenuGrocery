@@ -31,10 +31,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -142,19 +145,31 @@ fun GradualityManagementScreen(
     }
 
     val initialGroups = remember(occurrences, initialConfig) {
+        // Raggruppamento per singolo pasto: ogni alimento viene gestito indipendentemente nel pasto in cui compare
         val grouped = occurrences.groupBy {
-            "${it.name.lowercase(Locale.ROOT)}|${it.unit.name}"
+            "${it.mealType.name}|${it.name.lowercase(Locale.ROOT)}|${it.unit.name}"
         }
 
         val result = mutableListOf<GradualityGroupConfig>()
         grouped.forEach { (key, itemsInGroup) ->
             val first = itemsInGroup.first()
-            val targetMeals = itemsInGroup.map { it.mealType }.distinct()
-            val targetDays = itemsInGroup.map { it.dayOfWeek }.distinct()
+            val singleMeal = first.mealType
+            val targetMeals = listOf(singleMeal)
+            val targetDays = itemsInGroup.map { it.dayOfWeek }.distinct().sorted()
             val categoryEnum = FoodCategory.categorize(first.name, false, first.category)
 
+            // Prima cerca corrispondenza esatta per pasto, poi fallback su configurazioni legacy multi-pasto
             val existing = initialConfig.items.find {
-                it.foodName.equals(first.name, ignoreCase = true) && it.unit == first.unit
+                it.groupKey == key ||
+                    (it.targetMealTypes.size == 1 &&
+                        it.targetMealTypes.contains(singleMeal) &&
+                        it.foodName.equals(first.name, ignoreCase = true) &&
+                        it.unit == first.unit)
+            } ?: initialConfig.items.find {
+                it.targetMealTypes.size > 1 &&
+                    it.targetMealTypes.contains(singleMeal) &&
+                    it.foodName.equals(first.name, ignoreCase = true) &&
+                    it.unit == first.unit
             }
 
             if (existing != null) {
@@ -204,7 +219,10 @@ fun GradualityManagementScreen(
         }
     }
 
-    var collapsedCategories by remember { mutableStateOf(setOf<FoodCategory>()) }
+    // Stato ricerca e accordion (tutti chiusi all'apertura)
+    var searchQuery by remember { mutableStateOf("") }
+    var expandedMeals by remember { mutableStateOf(setOf<MealType>()) }
+    var expandedCategories by remember { mutableStateOf(setOf<Pair<MealType, FoodCategory>>()) }
 
     fun updateGlobalSchedule(newStartDate: Long, newCadence: Int) {
         globalStartDateMillis = newStartDate
@@ -220,17 +238,34 @@ fun GradualityManagementScreen(
         }
     }
 
-    val categorizedGroups = remember(groupsState.values.toList()) {
-        val map = mutableMapOf<FoodCategory, MutableList<GradualityGroupConfig>>()
-        groupsState.values.forEach { group ->
-            val cat = try {
-                FoodCategory.valueOf(group.category)
-            } catch (e: Exception) {
-                FoodCategory.categorize(group.foodName, false, null)
+    val isSearching = searchQuery.isNotBlank()
+    val mealCategoryHierarchy = remember(groupsState.values.toList(), searchQuery, lang) {
+        val query = searchQuery.trim().lowercase(Locale.ROOT)
+        val byMeal = linkedMapOf<MealType, MutableMap<FoodCategory, MutableList<GradualityGroupConfig>>>()
+        MealType.entries.forEach { mealType ->
+            val mealFoods = groupsState.values.filter { group ->
+                val belongsToMeal = group.targetMealTypes.contains(mealType)
+                if (!belongsToMeal) return@filter false
+                if (query.isEmpty()) return@filter true
+                val localizedName = com.example.ui.i18n.AppStrings.translateFoodName(group.foodName, lang)
+                group.foodName.lowercase(Locale.ROOT).contains(query) ||
+                    localizedName.lowercase(Locale.ROOT).contains(query)
             }
-            map.getOrPut(cat) { mutableListOf() }.add(group)
+            if (mealFoods.isNotEmpty()) {
+                val catMap = mutableMapOf<FoodCategory, MutableList<GradualityGroupConfig>>()
+                mealFoods.forEach { group ->
+                    val cat = try {
+                        FoodCategory.valueOf(group.category)
+                    } catch (e: Exception) {
+                        FoodCategory.categorize(group.foodName, false, null)
+                    }
+                    catMap.getOrPut(cat) { mutableListOf() }.add(group)
+                }
+                val sortedCatMap = catMap.toSortedMap(compareBy { it.ordinal })
+                byMeal[mealType] = sortedCatMap
+            }
         }
-        map.toSortedMap(compareBy { it.ordinal })
+        byMeal
     }
 
     Scaffold(
@@ -518,83 +553,238 @@ fun GradualityManagementScreen(
                 }
             }
 
-            categorizedGroups.forEach { (category, groups) ->
-                val isCollapsed = collapsedCategories.contains(category)
+            // Casella di ricerca in alto per filtrare gli alimenti (auto-espande i risultati)
+            item(key = "graduality_search_box") {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = if (lang == AppLanguage.IT) "Cerca alimento per nome..." else "Search food by name...",
+                            fontSize = 14.sp
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = SagePrimary
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.testTag("btn_clear_graduality_search")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = if (lang == AppLanguage.IT) "Cancella ricerca" else "Clear search"
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_graduality_search")
+                )
+            }
 
-                item(key = "cat_header_${category.name}") {
+            if (mealCategoryHierarchy.isEmpty()) {
+                item(key = "graduality_empty_state") {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isSearching) {
+                                if (lang == AppLanguage.IT) "Nessun alimento trovato per \"$searchQuery\"." else "No foods found matching \"$searchQuery\"."
+                            } else {
+                                if (lang == AppLanguage.IT) "Nessun alimento presente nei pasti del piano." else "No foods present in plan meals."
+                            },
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Gerarchia a due livelli: Pasto (Accordion) -> Categoria (Accordion), chiusi all'avvio
+            mealCategoryHierarchy.forEach { (mealType, categoriesMap) ->
+                val isMealExpanded = isSearching || expandedMeals.contains(mealType)
+                val totalFoodsInMeal = categoriesMap.values.sumOf { it.size }
+                val activeFoodsInMeal = categoriesMap.values.sumOf { list -> list.count { it.isEnabled } }
+
+                item(key = "meal_header_${mealType.name}") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isMealExpanded) SagePrimaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (activeFoodsInMeal > 0 || isMealExpanded) SagePrimary.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable {
-                                collapsedCategories = if (isCollapsed) {
-                                    collapsedCategories - category
-                                } else {
-                                    collapsedCategories + category
+                                if (!isSearching) {
+                                    expandedMeals = if (expandedMeals.contains(mealType)) {
+                                        expandedMeals - mealType
+                                    } else {
+                                        expandedMeals + mealType
+                                    }
                                 }
                             }
-                            .testTag("cat_header_${category.name.lowercase()}")
+                            .testTag("meal_accordion_${mealType.name.lowercase()}")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = category.getLocalizedName(lang),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Surface(
                                     shape = CircleShape,
                                     color = SagePrimaryContainer,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = groups.size.toString(),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SagePrimary
+                                        Icon(
+                                            imageVector = Icons.Default.RestaurantMenu,
+                                            contentDescription = null,
+                                            tint = SagePrimary,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = mealType.getLocalizedName(lang),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val countLabel = if (lang == AppLanguage.IT) {
+                                        if (activeFoodsInMeal > 0) "$activeFoodsInMeal attivi • $totalFoodsInMeal alimenti" else "$totalFoodsInMeal alimenti"
+                                    } else {
+                                        if (activeFoodsInMeal > 0) "$activeFoodsInMeal active • $totalFoodsInMeal foods" else "$totalFoodsInMeal foods"
+                                    }
+                                    Text(
+                                        text = countLabel,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (activeFoodsInMeal > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (activeFoodsInMeal > 0) SagePrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
 
                             Icon(
-                                imageVector = if (isCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                contentDescription = if (isCollapsed) "Espandi categoria" else "Comprimi categoria",
+                                imageVector = if (isMealExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = if (isMealExpanded) "Comprimi pasto" else "Espandi pasto",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
 
-                if (!isCollapsed) {
-                    items(
-                        items = groups,
-                        key = { it.groupKey }
-                    ) { groupConfig ->
-                        val isExpanded = expandedCards[groupConfig.groupKey] ?: false
-                        GradualityFoodCard(
-                            config = groupConfig,
-                            isExpanded = isExpanded,
-                            lang = lang,
-                            onToggleExpanded = {
-                                expandedCards[groupConfig.groupKey] = !isExpanded
-                            },
-                            onConfigChange = { updated ->
-                                val withSteps = updated.copy(scheduledSteps = updated.generateScheduledSteps())
-                                groupsState[groupConfig.groupKey] = withSteps
+                if (isMealExpanded) {
+                    categoriesMap.forEach { (category, groups) ->
+                        val catKey = mealType to category
+                        val isCatExpanded = isSearching || expandedCategories.contains(catKey)
+                        val activeInCat = groups.count { it.isEnabled }
+
+                        item(key = "cat_header_${mealType.name}_${category.name}") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (!isSearching) {
+                                            expandedCategories = if (expandedCategories.contains(catKey)) {
+                                                expandedCategories - catKey
+                                            } else {
+                                                expandedCategories + catKey
+                                            }
+                                        }
+                                    }
+                                    .testTag("cat_accordion_${mealType.name.lowercase()}_${category.name.lowercase()}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "${category.iconEmoji} ${category.getLocalizedName(lang)}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (activeInCat > 0) SagePrimary else SagePrimaryContainer,
+                                            modifier = Modifier.size(22.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = groups.size.toString(),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (activeInCat > 0) Color.White else SagePrimary
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Icon(
+                                        imageVector = if (isCatExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = if (isCatExpanded) "Comprimi categoria" else "Espandi categoria",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                        )
+                        }
+
+                        if (isCatExpanded) {
+                            items(
+                                items = groups,
+                                key = { it.groupKey }
+                            ) { groupConfig ->
+                                val isExpanded = expandedCards[groupConfig.groupKey] ?: false
+                                Box(modifier = Modifier.padding(start = 12.dp)) {
+                                    GradualityFoodCard(
+                                        config = groupConfig,
+                                        isExpanded = isExpanded,
+                                        lang = lang,
+                                        onToggleExpanded = {
+                                            expandedCards[groupConfig.groupKey] = !isExpanded
+                                        },
+                                        onConfigChange = { updated ->
+                                            val withSteps = updated.copy(scheduledSteps = updated.generateScheduledSteps())
+                                            groupsState[groupConfig.groupKey] = withSteps
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -75,6 +75,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -227,22 +229,24 @@ fun ShoppingListScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = com.example.ui.i18n.AppStrings.shoppingListTitle(currentLanguage),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1
                                 )
                                 Text(
                                     text = com.example.ui.i18n.AppStrings.purchasedCountLabel(purchasedCount, totalCount, currentLanguage),
                                     fontSize = 12.sp,
-                                    color = Color.White.copy(alpha = 0.8f)
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    maxLines = 1
                                 )
                             }
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val activeComparisons = gradualityComparisons.filter { !it.isCompleted }
@@ -256,7 +260,7 @@ fun ShoppingListScreen(
                                         contentColor = Color.White,
                                         modifier = Modifier
                                             .testTag("btn_shopping_graduality")
-                                            .padding(end = 4.dp)
+                                            .padding(end = 2.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -289,43 +293,55 @@ fun ShoppingListScreen(
 
                                 IconButton(
                                     onClick = { viewModel.resetShoppingList() },
-                                    modifier = Modifier.testTag("btn_reset_shopping_list")
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("btn_reset_shopping_list")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.RestartAlt,
                                         contentDescription = com.example.ui.i18n.AppStrings.btnResetList(currentLanguage),
-                                        tint = Color.White
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                                 IconButton(
                                     onClick = { showShareDialog = true },
-                                    modifier = Modifier.testTag("btn_share_shopping_list")
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("btn_share_shopping_list")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Share,
                                         contentDescription = com.example.ui.i18n.AppStrings.btnShareList(currentLanguage),
-                                        tint = Color.White
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                                 IconButton(
                                     onClick = { showImportDialog = true },
-                                    modifier = Modifier.testTag("btn_import_shopping_list")
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("btn_import_shopping_list")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.FileDownload,
                                         contentDescription = com.example.ui.i18n.AppStrings.dialogImportTitle(currentLanguage),
-                                        tint = Color.White
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                                 if (purchasedCount > 0) {
                                     IconButton(
                                         onClick = { viewModel.clearPurchasedShoppingItems() },
-                                        modifier = Modifier.testTag("btn_clear_purchased")
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .testTag("btn_clear_purchased")
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.DeleteSweep,
                                             contentDescription = com.example.ui.i18n.AppStrings.btnClearChecked(currentLanguage),
-                                            tint = TerracottaAccent
+                                            tint = TerracottaAccent,
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
                                 }
@@ -834,47 +850,14 @@ fun ShoppingListScreen(
             )
         }
 
-        // Dialog: Condivisione Lista Spesa con testo categorizzato
+        // Dialog: Condivisione Lista Spesa con testo categorizzato e opzione esclusione presi
         if (showShareDialog) {
-            val categorizedFormattedText = remember(items, currentLanguage) {
-                if (items.isEmpty()) return@remember if (currentLanguage == com.example.data.model.AppLanguage.IT) "Lista della spesa vuota." else "Shopping list is empty."
-                val headerTitle = if (currentLanguage == com.example.data.model.AppLanguage.IT) "🛒 Lista della Spesa - MealPlan\n\n" else "🛒 Shopping List - MealPlan\n\n"
-                val sb = StringBuilder(headerTitle)
-                FoodCategory.entries.forEach { cat ->
-                    val catItems = items.filter { !it.isImportedSeparate && FoodCategory.categorize(it.name, it.isManualExtra, it.category) == cat }
-                    if (catItems.isNotEmpty()) {
-                        sb.append("${cat.iconEmoji} ${cat.getLocalizedName(currentLanguage)}:\n")
-                        catItems.forEach {
-                            val check = if (it.isPurchased) "✓" else "□"
-                            val qtyStr = if (it.quantity % 1.0 == 0.0) it.quantity.toInt().toString() else String.format("%.1f", it.quantity)
-                            val foodName = com.example.ui.i18n.AppStrings.translateFoodName(it.name, currentLanguage)
-                            val importedNote = if (it.importedQuantity > 0.0) {
-                                val impQtyStr = if (it.importedQuantity % 1.0 == 0.0) it.importedQuantity.toInt().toString() else String.format("%.1f", it.importedQuantity)
-                                " (+ $impQtyStr ${it.getImportedQuantityUnit().getLocalizedShortName(currentLanguage)})"
-                            } else ""
-                            sb.append("$check $foodName: $qtyStr ${it.unit.getLocalizedShortName(currentLanguage)}$importedNote\n")
-                        }
-                        sb.append("\n")
-                    }
-                }
-                val importedSeparate = items.filter { it.isImportedSeparate }
-                if (importedSeparate.isNotEmpty()) {
-                    sb.append("📥 ${com.example.ui.i18n.AppStrings.importedSectionTitle(currentLanguage)}:\n")
-                    importedSeparate.forEach {
-                        val check = if (it.isPurchased) "✓" else "□"
-                        val qtyStr = if (it.quantity % 1.0 == 0.0) it.quantity.toInt().toString() else String.format("%.1f", it.quantity)
-                        val foodName = com.example.ui.i18n.AppStrings.translateFoodName(it.name, currentLanguage)
-                        sb.append("$check $foodName: $qtyStr ${it.unit.getLocalizedShortName(currentLanguage)}\n")
-                    }
-                    sb.append("\n")
-                }
-                sb.toString()
-            }
-
             ShareShoppingListDialog(
+                items = items,
                 lang = currentLanguage,
-                formattedText = categorizedFormattedText,
-                jsonText = viewModel.exportShoppingListAsJson(),
+                buildJsonText = { excludePurchased ->
+                    viewModel.exportShoppingListAsJson(excludePurchased = excludePurchased)
+                },
                 onShareSystem = { textToShare ->
                     val sendIntent = Intent().apply {
                         action = Intent.ACTION_SEND
@@ -1368,38 +1351,143 @@ fun AddManualExtraDialog(
     )
 }
 
+fun formatShoppingListForSharing(
+    items: List<ShoppingListItemEntity>,
+    lang: com.example.data.model.AppLanguage,
+    excludePurchased: Boolean
+): String {
+    if (items.isEmpty()) {
+        return if (lang == com.example.data.model.AppLanguage.IT) "Lista della spesa vuota." else "Shopping list is empty."
+    }
+    val targetItems = if (excludePurchased) items.filter { !it.isPurchased } else items
+    if (targetItems.isEmpty()) {
+        return com.example.ui.i18n.AppStrings.shareAllItemsPurchasedMessage(lang)
+    }
+
+    val headerTitle = if (lang == com.example.data.model.AppLanguage.IT) {
+        "🛒 Lista della Spesa - MealPlan\n\n"
+    } else {
+        "🛒 Shopping List - MealPlan\n\n"
+    }
+    val sb = StringBuilder(headerTitle)
+    FoodCategory.entries.forEach { cat ->
+        val catItems = targetItems.filter {
+            !it.isImportedSeparate && FoodCategory.categorize(it.name, it.isManualExtra, it.category) == cat
+        }
+        if (catItems.isNotEmpty()) {
+            sb.append("${cat.iconEmoji} ${cat.getLocalizedName(lang)}:\n")
+            catItems.forEach {
+                val check = if (it.isPurchased) "✓" else "□"
+                val qtyStr = if (it.quantity % 1.0 == 0.0) it.quantity.toInt().toString() else String.format("%.1f", it.quantity)
+                val foodName = com.example.ui.i18n.AppStrings.translateFoodName(it.name, lang)
+                val importedNote = if (it.importedQuantity > 0.0) {
+                    val impQtyStr = if (it.importedQuantity % 1.0 == 0.0) it.importedQuantity.toInt().toString() else String.format("%.1f", it.importedQuantity)
+                    " (+ $impQtyStr ${it.getImportedQuantityUnit().getLocalizedShortName(lang)})"
+                } else ""
+                sb.append("$check $foodName: $qtyStr ${it.unit.getLocalizedShortName(lang)}$importedNote\n")
+            }
+            sb.append("\n")
+        }
+    }
+    val importedSeparate = targetItems.filter { it.isImportedSeparate }
+    if (importedSeparate.isNotEmpty()) {
+        sb.append("📥 ${com.example.ui.i18n.AppStrings.importedSectionTitle(lang)}:\n")
+        importedSeparate.forEach {
+            val check = if (it.isPurchased) "✓" else "□"
+            val qtyStr = if (it.quantity % 1.0 == 0.0) it.quantity.toInt().toString() else String.format("%.1f", it.quantity)
+            val foodName = com.example.ui.i18n.AppStrings.translateFoodName(it.name, lang)
+            sb.append("$check $foodName: $qtyStr ${it.unit.getLocalizedShortName(lang)}\n")
+        }
+        sb.append("\n")
+    }
+    return sb.toString()
+}
+
 @Composable
 fun ShareShoppingListDialog(
+    items: List<ShoppingListItemEntity>,
     lang: com.example.data.model.AppLanguage = com.example.data.model.AppLanguage.IT,
-    formattedText: String,
-    jsonText: String,
+    buildJsonText: (excludePurchased: Boolean) -> String,
     onShareSystem: (String) -> Unit,
     onCopy: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var shareAsJson by remember { mutableStateOf(false) }
+    var excludePurchased by remember { mutableStateOf(true) }
+
+    val targetItems = remember(items, excludePurchased) {
+        if (excludePurchased) items.filter { !it.isPurchased } else items
+    }
+    val excludedCount = remember(items, targetItems) {
+        (items.size - targetItems.size).coerceAtLeast(0)
+    }
+    val hasShareableItems = targetItems.isNotEmpty()
+    val formattedText = remember(items, lang, excludePurchased) {
+        formatShoppingListForSharing(items = items, lang = lang, excludePurchased = excludePurchased)
+    }
+    val jsonText = remember(items, excludePurchased) {
+        buildJsonText(excludePurchased)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(com.example.ui.i18n.AppStrings.dialogShareListTitle(lang)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = com.example.ui.i18n.AppStrings.shareListExplanation(lang),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = com.example.ui.i18n.AppStrings.excludePurchasedShareLabel(lang),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = com.example.ui.i18n.AppStrings.shareItemsIncludedSummary(targetItems.size, excludedCount, lang),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = excludePurchased,
+                            onCheckedChange = { excludePurchased = it },
+                            modifier = Modifier.testTag("switch_share_exclude_purchased"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = SagePrimary,
+                                checkedTrackColor = SagePrimaryContainer
+                            )
+                        )
+                    }
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !shareAsJson,
                         onClick = { shareAsJson = false },
-                        label = { Text(com.example.ui.i18n.AppStrings.tabOrganizedText(lang)) }
+                        label = { Text(com.example.ui.i18n.AppStrings.tabOrganizedText(lang)) },
+                        modifier = Modifier.testTag("chip_share_text")
                     )
                     FilterChip(
                         selected = shareAsJson,
                         onClick = { shareAsJson = true },
-                        label = { Text(com.example.ui.i18n.AppStrings.tabJsonFormat(lang)) }
+                        label = { Text(com.example.ui.i18n.AppStrings.tabJsonFormat(lang)) },
+                        modifier = Modifier.testTag("chip_share_json")
                     )
                 }
 
@@ -1412,7 +1500,11 @@ fun ShareShoppingListDialog(
                 ) {
                     Text(
                         text = if (shareAsJson) jsonText else formattedText,
-                        modifier = Modifier.padding(10.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                            .testTag("txt_share_preview"),
                         fontSize = 11.sp,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
                     )
@@ -1425,7 +1517,9 @@ fun ShareShoppingListDialog(
                     onShareSystem(if (shareAsJson) jsonText else formattedText)
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = SagePrimary)
+                enabled = hasShareableItems,
+                colors = ButtonDefaults.buttonColors(containerColor = SagePrimary),
+                modifier = Modifier.testTag("btn_confirm_share_list")
             ) {
                 Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1437,7 +1531,9 @@ fun ShareShoppingListDialog(
                 onClick = {
                     onCopy(if (shareAsJson) jsonText else formattedText)
                     onDismiss()
-                }
+                },
+                enabled = hasShareableItems,
+                modifier = Modifier.testTag("btn_copy_share_list")
             ) {
                 Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1874,12 +1970,20 @@ fun GradualityShoppingDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = config.foodName,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = config.foodName,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = config.getFormattedTargetMeals(lang),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SagePrimary
+                                        )
+                                    }
 
                                     if (item.isCompleted) {
                                         Surface(
